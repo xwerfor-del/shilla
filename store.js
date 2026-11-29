@@ -1,0 +1,65 @@
+// الشلّة — الملف الشخصي: يُحفظ على الجهاز دائماً، ويُزامَن مع Firebase عند توفره
+import * as C from './cloud.js';
+import { ACH, levelOf, TITLES, TABLES } from './data.js';
+
+const KEY = 'alshilla.profile.v1';
+const fresh = () => ({
+  v: 1, name: '', username: '', flag: 'SY', avatar: '', xp: 0,
+  stats: { games: 0, wins: 0, deals: 0, claims: 0, dumpK: 0, dumpQ: 0, trixFirst: 0, dblWin: 0, dailyN: 0, best: 0, modes: {} },
+  ach: {}, done: {}, drills: {}, daily: {}, rank: {},
+  cfg: { sound: true, haptic: true, motion: true, speed: 'normal', table: 'sand', mode: 'trix-solo', onboard: false },
+  updatedAt: 0,
+});
+export let P = load();
+function load() {
+  try { const d = JSON.parse(localStorage.getItem(KEY) || 'null'); if (d && d.v === 1) return merge(fresh(), d); } catch (e) { }
+  return fresh();
+}
+function merge(base, d) { const o = { ...base, ...d }; o.stats = { ...base.stats, ...(d.stats || {}) }; o.cfg = { ...base.cfg, ...(d.cfg || {}) }; return o; }
+
+let pushT = null; const subs = new Set();
+export const onChange = f => subs.add(f);
+export function save(cloud = true) {
+  P.updatedAt = Date.now();
+  try { localStorage.setItem(KEY, JSON.stringify(P)); } catch (e) { }
+  subs.forEach(f => { try { f(P); } catch (e) { } });
+  if (cloud && C.ready()) { clearTimeout(pushT); pushT = setTimeout(flush, 3500); }
+}
+export async function flush() {
+  clearTimeout(pushT);
+  if (!C.ready()) return;
+  const { cfg, ...rest } = P;
+  try { await C.push({ ...rest, cfg: { table: cfg.table, mode: cfg.mode, sound: cfg.sound, haptic: cfg.haptic, motion: cfg.motion, speed: cfg.speed, onboard: cfg.onboard } }); } catch (e) { }
+}
+addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+
+// عند دخول مستخدم: نأخذ نسخة السحابة إن وُجدت، وإلا نرفع النسخة المحلية
+export async function syncFromCloud() {
+  if (!C.ready()) return;
+  try {
+    const d = await C.pull();
+    if (d && d.v === 1 && (d.updatedAt || 0) >= (P.updatedAt || 0) - 1000) { P = merge(fresh(), d); save(false); }
+    else await flush();
+  } catch (e) { }
+}
+export function resetLocal() { const cfg = P.cfg; P = fresh(); P.cfg = { ...P.cfg, ...cfg }; save(false); }
+
+/* ---------- المستوى والخبرة والإنجازات ---------- */
+export const level = () => levelOf(P.xp);
+export const title = (lv = level()) => TITLES[lv - 1];
+export const unlocked = t => level() >= t.lv;
+let notify = () => { };
+export const onNotify = f => { notify = f; };
+export function gainXP(n) {
+  if (!n) return;
+  const b = level(); P.xp += Math.round(n); const a = level();
+  if (a > b) {
+    notify('level', a);
+    const t = TABLES.find(t => t.lv > b && t.lv <= a); if (t) notify('table', t);
+  }
+  checkAch(); save();
+}
+export function checkAch() {
+  for (const [id, n, d, f] of ACH) if (!P.ach[id] && f(P.stats, P)) { P.ach[id] = Date.now(); P.xp += 50; notify('ach', n); }
+}
+export const today = () => new Date().toLocaleDateString('en-CA');

@@ -1,0 +1,102 @@
+// الشلّة — الصوت والاهتزاز والحركة
+import { suit, rank, RL, SU, cname } from './engine.js';
+
+export const fxCfg = { sound: true, haptic: true, motion: true, speed: 'normal' };
+export const reduced = () => !fxCfg.motion || matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const K = () => fxCfg.speed === 'fast' ? .6 : fxCfg.speed === 'slow' ? 1.25 : 1;
+export const wait = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- الصوت (مولّد، بلا ملفات) ---------- */
+let AC = null;
+const ac = () => { if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); return AC; };
+export function unlockAudio() { if (fxCfg.sound) try { ac(); } catch (e) { } }
+function noise(dur, freq, vol, at = 0, to = 0) {
+  const a = ac(), t = a.currentTime + at, len = Math.max(1, Math.floor(a.sampleRate * dur)), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 2;
+  const s = a.createBufferSource(); s.buffer = buf; const f = a.createBiquadFilter(); f.type = 'bandpass'; f.frequency.setValueAtTime(freq, t);
+  if (to) f.frequency.linearRampToValueAtTime(to, t + dur);
+  const g = a.createGain(); g.gain.value = vol; s.connect(f).connect(g).connect(a.destination); s.start(t);
+}
+function tone(fq, dur, vol, at = 0, type = 'sine') {
+  const a = ac(), t = a.currentTime + at, o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.value = fq;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + .05);
+}
+const SFX = {
+  card: () => noise(.06, 2400, .45),
+  shuffle: () => { for (let i = 0; i < 14; i++) noise(.03, 1500 + Math.random() * 900, .22, i * .035); },
+  deal: () => noise(.04, 3000, .18),
+  sweep: () => noise(.28, 600, .25, 0, 2800),
+  turn: () => tone(880, .12, .05, 0, 'sine'),
+  good: () => [660, 880].forEach((f, i) => tone(f, .22, .08, i * .08, 'triangle')),
+  bad: () => { tone(220, .28, .1); tone(165, .32, .08, .12); },
+  chime: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, .35, .1, i * .09, 'triangle')),
+  win: () => [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, .5, .1, i * .11, 'triangle')),
+  pop: () => tone(1200, .06, .05, 0, 'triangle'),
+};
+export function sfx(n) { if (!fxCfg.sound) return; try { SFX[n](); } catch (e) { } }
+export function buzz(ms) { if (!fxCfg.haptic) return; try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { } }
+
+/* ---------- الأوراق ---------- */
+export function cardHTML(c, cls = '', attr = '') {
+  const r = rank(c), s = suit(c), red = s % 2 === 1;
+  return `<div class="card ${red ? 'red' : 'blk'} ${cls}" data-c="${c}" ${attr} aria-label="${cname(c)}"><span class="ix"><b>${RL(r)}</b><i>${SU[s]}</i></span><span class="big">${SU[s]}</span></div>`;
+}
+export const backHTML = (cls = '', st = '') => `<div class="card back ${cls}" style="${st}"></div>`;
+
+/* ---------- حركة الطيران ---------- */
+export const rectOf = el => el ? el.getBoundingClientRect() : null;
+export function flyFrom(el, from, { dur = 340, rot = 0, scale } = {}) {
+  if (!el || !from || reduced()) return Promise.resolve();
+  const to = el.getBoundingClientRect(); if (!to.width) return Promise.resolve();
+  const sx = scale ?? Math.min(1.6, from.width / to.width);
+  const a = el.animate([
+    { transform: `translate(${from.left + from.width / 2 - to.left - to.width / 2}px,${from.top + from.height / 2 - to.top - to.height / 2}px) scale(${sx}) rotate(${rot}deg)`, opacity: .95 },
+    { transform: 'none', opacity: 1 }], { duration: dur * K(), easing: 'cubic-bezier(.2,.75,.25,1)' });
+  return a.finished.catch(() => { });
+}
+export function flyTo(el, to, { dur = 420, fade = true, scale = .32 } = {}) {
+  if (!el || !to || reduced()) return Promise.resolve();
+  const f = el.getBoundingClientRect();
+  const a = el.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${to.left + to.width / 2 - f.left - f.width / 2}px,${to.top + to.height / 2 - f.top - f.height / 2}px) scale(${scale}) rotate(18deg)`, opacity: fade ? 0 : 1 }],
+    { duration: dur * K(), easing: 'cubic-bezier(.55,0,.25,1)', fill: 'forwards' });
+  return a.finished.catch(() => { });
+}
+export function ghost(html, from, to, { dur = 320, fade = true } = {}) {
+  if (!from || !to || reduced()) return Promise.resolve();
+  const d = document.createElement('div'); d.className = 'flyghost'; d.innerHTML = html;
+  d.style.cssText = `left:${from.left}px;top:${from.top}px;width:${from.width}px;height:${from.height}px`;
+  document.body.appendChild(d);
+  const a = d.animate([{ transform: 'none', opacity: 1 }, { transform: `translate(${to.left + to.width / 2 - from.left - from.width / 2}px,${to.top + to.height / 2 - from.top - from.height / 2}px) scale(${to.width / from.width})`, opacity: fade ? .15 : 1 }],
+    { duration: dur * K(), easing: 'cubic-bezier(.3,.6,.2,1)', fill: 'forwards' });
+  return a.finished.catch(() => { }).then(() => d.remove());
+}
+
+/* ---------- احتفال ---------- */
+export function confetti() {
+  if (reduced()) return;
+  const c = document.createElement('canvas'); c.className = 'confetti'; document.body.appendChild(c);
+  const x = c.getContext('2d'), W = c.width = innerWidth, H = c.height = innerHeight;
+  const P = Array.from({ length: 150 }, () => ({ x: W / 2 + (Math.random() - .5) * W * .3, y: H * .35, vx: (Math.random() - .5) * 12, vy: -Math.random() * 13 - 4, s: 4 + Math.random() * 6, r: Math.random() * 6, c: ['#E7BE7F', '#C98C4B', '#C8102E', '#FFFFFF', '#3FA56B'][(Math.random() * 5) | 0] }));
+  let t = 0; const f = () => { x.clearRect(0, 0, W, H); for (const p of P) { p.vy += .35; p.x += p.vx; p.y += p.vy; p.r += .2; x.save(); x.translate(p.x, p.y); x.rotate(p.r); x.fillStyle = p.c; x.fillRect(-p.s / 2, -p.s / 3, p.s, p.s * .6); x.restore(); } if (++t < 150) requestAnimationFrame(f); else c.remove(); }; f();
+}
+export function countUp(el, to, dur = 900) {
+  if (!el) return; const fmt = n => n > 0 ? '+' + n : String(n);
+  if (reduced()) { el.textContent = fmt(to); return; }
+  const t0 = performance.now(); const s = () => { const k = Math.min(1, (performance.now() - t0) / dur); el.textContent = fmt(Math.round(to * (1 - (1 - k) ** 3))); if (k < 1) requestAnimationFrame(s); }; s();
+}
+
+/* ---------- أجواء الطاولة ---------- */
+export function ambient(layer, t) {
+  layer.innerHTML = ''; layer.dataset.fx = t.fx;
+  if (reduced()) return;
+  const n = { dust: 26, dew: 22, bubbles: 16, embers: 22, sparkle: 20, ripple: 0, veins: 14 }[t.fx] ?? 18;
+  let h = '<div class="rays"></div>';
+  for (let i = 0; i < n; i++) {
+    const L = Math.random() * 100, T = 25 + Math.random() * 70, d = 6 + Math.random() * 7, dl = -Math.random() * 12, x = (Math.random() - .5) * 70, sz = t.fx === 'bubbles' ? 4 + Math.random() * 7 : 2 + Math.random() * 2.5;
+    h += `<i class="pt" style="left:${L}%;top:${T}%;--d:${d}s;--dl:${dl}s;--x:${x}px;--s:${sz}px;--pc:${t.pc}"></i>`;
+  }
+  if (t.fx === 'ripple') h += '<span class="rip"></span><span class="rip" style="animation-delay:-2s"></span><span class="rip" style="animation-delay:-4s"></span>';
+  if (t.fx === 'veins') h += '<span class="vein"></span>';
+  layer.innerHTML = h;
+}

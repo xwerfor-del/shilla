@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>الشلّة — بيت التركس</title>
+<meta name="description" content="الشلّة: العب التركس والكومبلكس ضد شخصيات عبقرية، يهودي أو شراكة، على طاولات فاخرة. وتعلّم مع المدرب.">
+<meta name="theme-color" content="#14171A">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;500;700&family=Rubik:wght@700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <a class="crest" href="#home"><b>الشلّة</b><small>بيت التركس</small></a>
+  <a class="lvchip" id="lvchip" href="#profile"></a>
+</header>
+
+<main id="main">
+  <section id="v-home" class="view"></section>
+  <section id="v-play" class="view" hidden></section>
+  <section id="v-learn" class="view" hidden></section>
+  <section id="v-profile" class="view" hidden></section>
+</main>
+
+<nav class="nav" id="nav">
+  <a href="#home" data-v="home"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>الرئيسية</a>
+  <a href="#play" data-v="play"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="11" height="15" rx="2"/><path d="M14 7l5 1.4a1 1 0 0 1 .7 1.2l-3 10.6"/></svg>العب</a>
+  <a href="#learn" data-v="learn"><svg viewBox="0 0 24 24"><path d="M2 8l10-5 10 5-10 5z"/><path d="M6 10v5c3 2.5 9 2.5 12 0v-5"/></svg>تعلّم</a>
+  <a href="#profile" data-v="profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.5 4.5-6.5 8-6.5s7 2 8 6.5"/></svg>ملفي</a>
+</nav>
+
+<!-- شاشة المباراة -->
+<div id="game" hidden>
+  <div class="gwrap">
+    <header class="ghud">
+      <button class="ib" id="gmenu" aria-label="القائمة"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <div class="gt"><b id="gtitle"></b><span id="gsub"></span></div>
+      <button class="ib" id="gsound" aria-label="الصوت"><svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4z"/><path class="w" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a9 9 0 0 1 0 12"/></svg></button>
+    </header>
+    <div id="gtable">
+      <img id="gbg" alt="">
+      <div class="tshade"></div>
+      <div id="gfx"></div>
+      <div id="gscore"></div>
+      <div class="seat s2" id="seat2"></div>
+      <div class="seat s1" id="seat1"></div>
+      <div class="seat s3" id="seat3"></div>
+      <div id="gtrick"></div>
+      <div id="gboard" hidden></div>
+      <div id="gbub"></div>
+    </div>
+    <div id="gcoach" hidden></div>
+    <div id="ghand"></div>
+    <footer id="gme">
+      <span id="gmeav"></span><span id="gmename"></span>
+      <span id="gstatus" hidden></span>
+      <button id="gclaim" class="claim" hidden>افرش</button>
+      <button class="ib" id="ghint" hidden aria-label="تلميح"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg></button>
+      <button class="ib" id="greact" aria-label="ردود سريعة"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg></button>
+    </footer>
+  </div>
+</div>
+
+<div id="sheet" class="sheet" hidden><div id="sheetPanel" class="sheet-panel" role="dialog" aria-modal="true"></div></div>
+<div id="toasts" class="toasts" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

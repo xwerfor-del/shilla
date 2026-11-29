@@ -5,6 +5,7 @@ import { PERSONAS, BOT_IDS, TABLES, MODES, REACTIONS } from './data.js';
 import * as S from './store.js';
 import { fxCfg, sfx, buzz, cardHTML, backHTML, flyFrom, flyTo, ghost, rectOf, wait, K, reduced, confetti, countUp, ambient } from './fx.js';
 import { $, $$, esc, fmt, sheet, closeSheet, toast, avatarHTML } from './ui.js';
+import { think } from './think.js';
 
 const SNAP = 'alshilla.game.v1';
 const HAND_ORDER = [1, 0, 3, 2]; // كبة، بستوني، ديناري، سباتي: أحمر، أسود، أحمر، أسود
@@ -41,8 +42,8 @@ export function start(modeId, { coach = false } = {}) {
 export function resume() {
   try { G = JSON.parse(localStorage.getItem(SNAP)); } catch (e) { G = null; }
   if (!G) return false;
-  G.tok = Math.random(); G.q = []; G.paused = false; G.busy = false; G.players[0].name = S.P.name || 'أنت';
-  openScreen(); renderAll();
+  G.tok = Math.random(); G.q = []; G.paused = false; G.busy = false; G.claimed = false; G.stepKey = null; G.players[0].name = S.P.name || 'أنت';
+  openScreen(); renderAll(); setClaim(!!G.claimable && G.phase === 'play');
   if (G.phase === 'deal' || G.phase === 'choose') { G.phase = 'choose'; if (owner() === 0) showChooser(); else botChoose(); }
   else if (G.phase === 'double') showDouble();
   else if (G.phase === 'end') showEnd();
@@ -64,25 +65,26 @@ function openScreen() {
   document.documentElement.style.setProperty('--bk1', t.bk || '#7A2E1E');
   ambient($('#gfx'), t);
   $('#gcoach').hidden = !G.coach;
-  renderSeats(); renderMe(); renderHud(); renderScore();
+  renderSeats(); renderMe(); renderHud(); renderScore(); setClaim(false);
 }
 export function closeScreen() { document.body.classList.remove('ingame'); $('#game').hidden = true; }
 function renderAll() {
   renderSeats(); renderMe(); renderHud(); renderScore(); renderHand(false); renderCenter();
 }
-const SEATPOS = ['', 'right', 'top', 'left'];
 function renderSeats() {
   for (let p = 1; p <= 3; p++) {
-    const el = $('#seat' + p);
-    el.innerHTML = `<div class="fan"></div><div class="av">${avatarHTML(pAv(p), pName(p)[0])}<svg class="ring" viewBox="0 0 60 60"><circle cx="30" cy="30" r="27"/></svg></div><div class="pill ${G.team && p === 2 ? 'mate' : ''}">${esc(pName(p))}</div><div class="tags"></div>`;
+    const el = $('#seat' + p); el.classList.toggle('mate', !!G.team && p === 2);
+    el.innerHTML = `<button class="av" data-seat="${p}" aria-label="${esc(pName(p))}">${avatarHTML(pAv(p), pName(p)[0])}<svg class="ring" viewBox="0 0 60 60"><circle cx="30" cy="30" r="27"/></svg><span class="cnt"></span></button><div class="pill">${esc(pName(p))}</div><div class="sc"></div><div class="tags"></div>`;
     updateSeat(p);
   }
 }
-function handCount(p) { return G.st ? G.st.hands[p].length : (G.hands ? 13 : 0); }
+function handCount(p) { return G.st ? G.st.hands[p].length : (G.hands && G.phase !== 'deal' ? 13 : 0); }
+const total = p => G.scores[p] + (G.st && G.phase !== 'end' && G.phase !== 'over' ? G.st.ds[p] : 0);
 function updateSeat(p) {
-  const el = $('#seat' + p); if (!el) return;
-  const n = G.phase === 'deal' ? 0 : handCount(p), fan = el.querySelector('.fan');
-  if (fan.childElementCount !== n) fan.innerHTML = Array.from({ length: n }, (_, i) => `<i style="--a:${((i - (n - 1) / 2) * 7).toFixed(1)}deg"></i>`).join('');
+  const el = $('#seat' + p); if (!el || !el.querySelector('.cnt')) return;
+  const n = handCount(p), cnt = el.querySelector('.cnt');
+  cnt.textContent = n; cnt.hidden = !n;
+  el.querySelector('.sc').textContent = fmt(total(p));
   const tags = [];
   if (G.st) {
     for (const k in G.st.dbl) if (G.st.dbl[k] === p && !G.st.played.includes(+k)) tags.push(`<span class="tag dbl">كاشف ${E.RL(E.rank(+k))}${E.SU[E.suit(+k)]}</span>`);
@@ -95,46 +97,75 @@ function renderMe() {
   $('#gmename').textContent = S.P.name || 'أنت';
   $('#ghint').hidden = !G.coach;
 }
+const CICON = { king: 'K♥', queens: 'Q', diamonds: '♦', ltoosh: '⧉', trix: '★', complex: '✷' };
 function renderHud() {
   const ct = G.st?.ct;
-  $('#gtitle').textContent = ct ? E.CNAME[ct] : 'اختيار العقد';
+  $('#gtitle').innerHTML = ct ? `<i class="ci ${ct}">${CICON[ct]}</i>${E.CNAME[ct]}` : (G.phase === 'deal' ? 'التوزيع' : 'اختيار العقد');
   const dbl = G.st ? Object.keys(G.st.dbl).filter(k => !G.st.played.includes(+k)).map(k => E.RL(E.rank(+k)) + E.SU[E.suit(+k)]) : [];
-  $('#gsub').textContent = `الجولة ${Math.max(1, G.dealNo)} من ${G.total} · ${owner() === 0 ? 'مملكتك' : 'مملكة ' + pName(owner())}` + (dbl.length ? ` · مكشوف: ${dbl.join(' ')}` : '');
+  $('#gsub').textContent = `${owner() === 0 ? 'مملكتك' : 'مملكة ' + pName(owner())} · ${Math.max(1, G.dealNo)}/${G.total}` + (dbl.length ? ` · مكشوف ${dbl.join(' ')}` : '');
 }
 function renderScore() {
-  const s = G.scores.map((v, i) => v + (G.st && G.phase !== 'end' && G.phase !== 'over' ? G.st.ds[i] : 0));
-  $('#gscore').innerHTML = G.team
-    ? `<div class="tm"><span>نحن</span><b>${fmt(s[0] + s[2])}</b></div><div class="tm"><span>هم</span><b>${fmt(s[1] + s[3])}</b></div>`
-    : `<span class="t">${fmt(s[2])}</span><span class="r">${fmt(s[1])}</span><span class="l">${fmt(s[3])}</span><span class="b">${fmt(s[0])}</span>`;
-  $('#gscore').classList.toggle('team', G.team);
+  const s = [0, 1, 2, 3].map(total);
+  $('#gscorebtn').innerHTML = G.team ? `<span>نحن</span><b>${fmt(s[0] + s[2])}</b>` : `<span>نقاطك</span><b>${fmt(s[0])}</b>`;
+  $('#gmesc').textContent = fmt(s[0]);
+  for (let p = 1; p <= 3; p++) { const el = $('#seat' + p + ' .sc'); if (el) el.textContent = fmt(s[p]); }
 }
 function setTurn(p) {
-  for (let q = 1; q <= 3; q++) { const el = $('#seat' + q); el.classList.toggle('turn', q === p); if (q === p) { el.style.setProperty('--dur', botDelay() + 'ms'); const r = el.querySelector('.ring circle'); r.style.animation = 'none'; void r.getBoundingClientRect(); r.style.animation = ''; } }
+  for (let q = 1; q <= 3; q++) { const el = $('#seat' + q); el.classList.toggle('turn', q === p); if (q === p) { el.style.setProperty('--dur', (botDelay() + 250) + 'ms'); const r = el.querySelector('.ring circle'); if (r) { r.style.animation = 'none'; void r.getBoundingClientRect(); r.style.animation = ''; } } }
   $('#gme').classList.toggle('turn', p === 0);
-  setStatus(p === 0 ? (G.st?.ct === 'trix' ? 'دورك — ابنِ على الطاولة' : 'دورك') : '');
+  if (p === 0) sfx('turn');
+  setStatus(p === 0 ? (G.st?.ct === 'trix' ? 'دورك · ابنِ على الطاولة' : 'دورك') : '');
 }
-function setStatus(t, claim = false) {
-  $('#gstatus').textContent = t; $('#gstatus').hidden = !t || claim; $('#gclaim').hidden = !claim;
-}
+function setStatus(t) { const el = $('#gstatus'); el.textContent = t; el.hidden = !t || G.claimable; }
+function setClaim(on) { $('#gclaim').hidden = !on; if (on) $('#gstatus').hidden = true; }
 
 /* ---------- اليد ---------- */
 function myHand() { return G.st ? G.st.hands[0] : (G.hands ? G.hands[0] : []); }
 function renderHand(dealIn) {
   const h = sortHand(G.phase === 'deal' ? [] : myHand()), box = $('#ghand');
   box.innerHTML = h.map((c, i) => cardHTML(c, (dealIn ? 'dealin ' : '') + (G.st && G.st.dbl[c] != null ? 'dblg' : ''), `style="--i:${i}" role="button" tabindex="0"`)).join('');
-  layoutHand(); markLegal();
+  G.sel = null; layoutHand(); markLegal();
 }
+// اليد: صف متراكب بقوس خفيف، والورقة المختارة ترتفع
 export function layoutHand() {
   const box = $('#ghand'); if (!box) return; const cards = [...box.children], n = cards.length; if (!n) return;
-  const W = box.clientWidth, w = cards[0].offsetWidth || 80, step = n > 1 ? Math.min(w * .74, (W - w - 4) / (n - 1)) : 0, x0 = (W - (step * (n - 1) + w)) / 2;
-  cards.forEach((el, i) => { el.style.left = (x0 + i * step) + 'px'; el.style.zIndex = i + 1; });
+  const W = box.clientWidth - 12, w = cards[0].offsetWidth || 80, step = n > 1 ? Math.min(w * .7, (W - w) / (n - 1)) : 0, x0 = 6 + (W - (step * (n - 1) + w)) / 2;
+  const mid = (n - 1) / 2;
+  cards.forEach((el, i) => { const k = i - mid; el.style.left = (x0 + i * step) + 'px'; el.style.zIndex = i + 1; el.style.setProperty('--rot', (k * 1.1).toFixed(2) + 'deg'); el.style.setProperty('--arc', (k * k * .3).toFixed(1) + 'px'); });
 }
 function markLegal() {
   const box = $('#ghand'), myTurn = G.phase === 'play' && G.st && G.st.turn === 0 && !G.busy;
   const L = myTurn ? E.legal(G.st, 0) : null;
   box.classList.toggle('waiting', !!myTurn);
-  for (const el of box.children) { const c = +el.dataset.c; el.classList.toggle('off', !!L && !L.includes(c)); el.classList.toggle('on', !!L && L.includes(c)); el.classList.remove('hinted'); }
+  for (const el of box.children) { const c = +el.dataset.c; el.classList.toggle('off', !!L && !L.includes(c)); el.classList.toggle('on', !!L && L.includes(c)); el.classList.remove('hinted'); el.classList.toggle('sel', G.sel === c); }
 }
+function whyIllegal(c) {
+  const st = G.st;
+  if (st.ct === 'trix') return E.rank(c) === 11 ? 'هالشب ما بينزل هلق' : 'هالورقة ما بتنبني هلق · لازم تكون جنب ورقة عالطاولة أو شب';
+  return 'لازم تلعب ' + E.SN[E.suit(st.trick[0].c)];
+}
+// ضغطة ترفع الورقة، والثانية ترميها (أو ضغطة وحدة إذا اختارها اللاعب)
+export function tapCard(c) {
+  if (!G || G.paused || G.phase !== 'play' || G.claimed) return;
+  const el = $(`#ghand [data-c="${c}"]`);
+  if (G.busy || G.st.turn !== 0) { if (el) { G.sel = G.sel === c ? null : c; markLegal(); } return; }
+  if (!E.legal(G.st, 0).includes(c)) { buzz(25); sfx('bad'); if (el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); } flash(whyIllegal(c)); return; }
+  if (S.P.cfg.oneTap || G.sel === c) return humanPlay(c);
+  G.sel = c; buzz(6); sfx('pop'); markLegal();
+}
+let flashT = 0;
+function flash(t) { const el = $('#gstatus'); el.textContent = t; el.hidden = false; el.classList.add('warn'); clearTimeout(flashT); flashT = setTimeout(() => { el.classList.remove('warn'); if (G && G.st) setStatus(G.st.turn === 0 && G.phase === 'play' ? (G.st.ct === 'trix' ? 'دورك · ابنِ على الطاولة' : 'دورك') : ''); }, 1800); }
+// سحب الورقة لفوق يرميها مباشرة
+function bindDrag() {
+  const box = $('#ghand'); let d = null;
+  box.addEventListener('pointerdown', e => { const el = e.target.closest('.card'); if (!el) return; d = { el, c: +el.dataset.c, y: e.clientY, x: e.clientX, moved: false }; });
+  addEventListener('pointermove', e => { if (!d) return; const dy = e.clientY - d.y; if (Math.abs(dy) > 8) d.moved = true; if (d.moved && dy < 0 && canPlay(d.c)) d.el.style.translate = `0 ${Math.max(dy, -140)}px`; });
+  const end = e => { if (!d) return; const x = d; d = null; const dy = e.clientY - x.y; x.el.style.translate = '';
+    if (x.moved) { G && (G.dragged = Date.now()); if (dy < -60 && canPlay(x.c)) humanPlay(x.c); } };
+  addEventListener('pointerup', end); addEventListener('pointercancel', () => { if (d) { d.el.style.translate = ''; d = null; } });
+}
+const canPlay = c => G && !G.paused && !G.busy && !G.claimed && G.phase === 'play' && G.st.turn === 0 && E.legal(G.st, 0).includes(c);
+export const justDragged = () => G && G.dragged && Date.now() - G.dragged < 350;
 
 /* ---------- وسط الطاولة ---------- */
 function renderCenter() {
@@ -199,34 +230,37 @@ async function dealAnim() {
   await Promise.all(jobs);
 }
 function botChoose() {
-  const p = owner(); setTurn(p); setStatus(pName(p) + ' يختار العقد…');
-  later(() => {
-    const avail = E.CONTRACTS[G.variant].filter(c => !G.used[p].includes(c));
-    const { ct } = A.chooseContract(G.hands[p], avail, p, G.team, { samples: 18 });
-    say(p, E.CNAME[ct] + '!'); startContract(ct);
-  }, botDelay() + 300);
+  const p = owner(), t = G.tok; setTurn(p); setStatus(pName(p) + ' عم يختار العقد…');
+  const avail = E.CONTRACTS[G.variant].filter(c => !G.used[p].includes(c)), t0 = performance.now();
+  think('contract', { hand: G.hands[p], avail, owner: p, team: G.team, opts: { samples: 18 } }).then(({ ct }) => {
+    if (!G || G.tok !== t) return;
+    later(() => { say(p, E.CNAME[ct] + '!'); startContract(ct); }, Math.max(0, botDelay() + 300 - (performance.now() - t0)));
+  });
 }
-function showChooser() {
-  const avail = E.CONTRACTS[G.variant].filter(c => !G.used[0].includes(c));
+const CDESC = { king: 'الشايب ♥ عليه ‎-75', queens: 'كل بنت عليها ‎-25', diamonds: 'كل ديناري عليها ‎-10', ltoosh: 'كل لطشة عليها ‎-15', trix: 'الأول ‎+200 والتاني ‎+150', complex: 'كل العقوبات مع بعض' };
+async function showChooser() {
+  const all = E.CONTRACTS[G.variant], avail = all.filter(c => !G.used[0].includes(c)), t = G.tok;
   let rec = null;
-  if (G.coach && avail.length > 1) rec = A.chooseContract(G.hands[0], avail, 0, G.team, { samples: 20 }).ranked;
-  sheet(`<h2>مملكتك: اختر العقد</h2><p class="muted">الجولة ${G.dealNo} من ${G.total}</p>${miniHand()}
-    <div class="cgrid">${avail.map(ct => `<button class="cbtn ${rec && rec[0].ct === ct ? 'rec' : ''}" data-ct="${ct}"><b>${E.CNAME[ct]}</b>${G.coach ? `<small>${esc(A.contractWhy(G.hands[0], ct))}</small>` : ''}${rec && rec[0].ct === ct ? '<em>اقتراح المدرب</em>' : ''}</button>`).join('')}</div>`,
+  if (G.coach && avail.length > 1) { rec = (await think('contract', { hand: G.hands[0], avail, owner: 0, team: G.team, opts: { samples: 20 } })).ranked; if (!G || G.tok !== t) return; }
+  sheet(`<div class="chz"><h2>مملكتك · اختر العقد</h2><p class="note">الجولة ${G.dealNo} من ${G.total}</p>${miniHand()}
+    <div class="cgrid">${all.map(ct => { const used = !avail.includes(ct), r = rec && rec[0].ct === ct;
+      return `<button class="cbtn ${r ? 'rec' : ''}" data-ct="${ct}" ${used ? 'disabled' : ''}><i class="ci ${ct}">${CICON[ct]}</i><b>${E.CNAME[ct]}</b><small>${used ? 'لعبته ✓' : G.coach ? esc(A.contractWhy(G.hands[0], ct)) : CDESC[ct]}</small>${r ? '<em>اقتراح المدرب</em>' : ''}</button>`; }).join('')}</div></div>`,
     { dismiss: false, cls: 'compact', onClick: e => {
-      const b = e.target.closest('[data-ct]'); if (!b) return; const ct = b.dataset.ct;
+      const b = e.target.closest('[data-ct]'); if (!b || b.disabled) return; const ct = b.dataset.ct;
       if (rec) { const best = rec[0], me = rec.find(r => r.ct === ct), d = best.v - me.v; decide(d <= 8 ? 'great' : d <= 25 ? 'ok' : 'bad', 'اخترت ' + E.CNAME[ct], A.contractWhy(G.hands[0], ct), d <= 8 ? '' : 'الأنسب: ' + E.CNAME[best.ct]); }
-      closeSheet(); startContract(ct);
+      buzz(8); closeSheet(); startContract(ct);
     } });
 }
 const miniHand = () => `<div class="minih">${sortHand(G.st ? G.st.hands[0] : G.hands[0]).map(c => cardHTML(c)).join('')}</div>`;
-function startContract(ct) {
-  const p = owner(); G.used[p].push(ct);
-  G.st = E.newDeal(ct, p, G.hands); G.st.team = G.team; G.know = A.newKnow();
-  renderHud(); renderCenter();
+async function startContract(ct) {
+  const p = owner(), t = G.tok; G.used[p].push(ct); G.busy = true;
+  G.st = E.newDeal(ct, p, G.hands); G.st.team = G.team; G.know = A.newKnow(); G.claimable = false; G.claimed = false; setClaim(false);
+  renderHud(); renderCenter(); renderScore();
   if (E.canDouble(ct)) {
     for (let q = 1; q <= 3; q++) {
       const mine = E.doubleCards(ct).filter(c => G.st.hands[q].includes(c)); if (!mine.length) continue;
-      const res = A.decideDouble(G.st, q, mine, { samples: 16, bias: persona(q)?.bias || 0 });
+      const res = await think('double', { st: G.st, p: q, cards: mine, opts: { samples: 16, bias: persona(q)?.bias || 0 } });
+      if (!G || G.tok !== t) return;
       let any = false; for (const r of res) if (r.yes) { G.st.dbl[r.c] = q; any = true; }
       if (any) later(() => sayPh(q, 'double'), 300);
     }
@@ -235,17 +269,17 @@ function startContract(ct) {
   }
   afterDouble();
 }
-function showDouble() {
-  const ct = G.st.ct, mine = E.doubleCards(ct).filter(c => G.st.hands[0].includes(c)), pk = {};
-  let adv = null; if (G.coach) adv = A.decideDouble(G.st, 0, mine, { samples: 24 });
-  sheet(`<h2>هل تكشف؟</h2><p class="muted">الكشف (الدبل) يضاعف عقوبة الورقة على من يأكلها، وتأخذ نصفها إن أكلها غيرك.</p>${miniHand()}
-    <div class="dblrow">${mine.map(c => `<button class="dblc" data-c="${c}" aria-pressed="false">${cardHTML(c)}${adv ? `<small>${adv.find(a => a.c === c).yes ? 'المدرب: اكشفها' : 'المدرب: لا تكشفها'}</small>` : ''}</button>`).join('')}</div>
+async function showDouble() {
+  const ct = G.st.ct, mine = E.doubleCards(ct).filter(c => G.st.hands[0].includes(c)), pk = {}, t = G.tok;
+  let adv = null; if (G.coach) { adv = await think('double', { st: G.st, p: 0, cards: mine, opts: { samples: 24 } }); if (!G || G.tok !== t) return; }
+  sheet(`<h2>بتكشف؟</h2><p class="note">الكشف بيضاعف عقوبة الورقة على اللي بياكلها، وإنت بتاخد نصها إذا أكلها غيرك.</p>${miniHand()}
+    <div class="dblrow">${mine.map(c => `<button class="dblc" data-c="${c}" aria-pressed="false">${cardHTML(c)}<small>${adv ? (adv.find(a => a.c === c).yes ? 'المدرب: اكشفها' : 'المدرب: لا تكشفها') : 'اضغط لتكشف'}</small></button>`).join('')}</div>
     <button class="btn wide" data-go="1">جاهز</button>`, { dismiss: false, cls: 'compact', onClick: e => {
       const b = e.target.closest('.dblc');
-      if (b) { const c = +b.dataset.c; pk[c] = !pk[c]; b.setAttribute('aria-pressed', pk[c]); sfx('pop'); return; }
+      if (b) { const c = +b.dataset.c; pk[c] = !pk[c]; b.setAttribute('aria-pressed', pk[c]); b.querySelector('small').textContent = pk[c] ? 'مكشوفة ✓' : (adv ? (adv.find(a => a.c === c).yes ? 'المدرب: اكشفها' : 'المدرب: لا تكشفها') : 'اضغط لتكشف'); sfx('pop'); buzz(8); return; }
       if (!e.target.closest('[data-go]')) return;
       for (const c of mine) if (pk[c]) G.st.dbl[c] = 0;
-      if (adv) { const wrong = adv.filter(a => !!pk[a.c] !== a.yes); decide(wrong.length ? 'ok' : 'great', 'قرار الكشف', wrong.length ? 'المدرب كان سيختار غير ذلك' : 'قرار سليم', ''); }
+      if (adv) { const wrong = adv.filter(a => !!pk[a.c] !== a.yes); decide(wrong.length ? 'ok' : 'great', 'قرار الكشف', wrong.length ? 'المدرب كان رح يختار غير هيك' : 'قرار سليم', ''); }
       closeSheet(); afterDouble();
     } });
 }
@@ -255,34 +289,43 @@ function afterDouble() {
 }
 
 function step() {
-  if (!G || G.paused) return;
+  if (!G || G.paused || G.claimed) return;
   const st = G.st; if (st.over) return endDeal();
   const p = st.turn, key = G.dealNo + ':' + st.played.length + ':' + p + ':' + st.finish.length;
   if (G.stepKey === key) return;
   G.stepKey = key; snap(); renderScore(); setTurn(p);
-  // الفرش: هل النتيجة محسومة؟
-  const left = st.hands.reduce((a, h) => a + h.length, 0);
-  let det = null;
-  if (st.hands[p].length >= 2 && left <= (st.ct === 'trix' ? 18 : 22)) det = E.determined(st, 18000);
+  checkClaim();
   if (p === 0) {
     G.busy = false;
-    const L = E.legal(st, 0);
-    if (st.ct === 'trix' && !L.length) { G.busy = true; markLegal(); setStatus('لا حركة لديك: باس'); return later(() => playMove(0, null), 900); }
-    markLegal(); if (det) setStatus('', true);
-    if (G.coach) { G.evals = null; setTimeout(() => { if (G && G.st === st && st.turn === 0) { G.evals = A.pimc(st, G.know, 0, { budget: 140, minS: 12 }); $('#ghint').disabled = false; } }, 30); $('#ghint').disabled = true; }
+    const L = E.legal(st, 0); if (G.sel != null && !L.includes(G.sel)) G.sel = null;
+    if (st.ct === 'trix' && !L.length) { G.busy = true; markLegal(); setStatus('ما معك حركة · باس'); return later(() => playMove(0, null), 900); }
+    markLegal();
+    if (L.length === 1 && st.ct !== 'trix') { G.sel = L[0]; markLegal(); }
+    if (G.coach) { G.evals = null; $('#ghint').disabled = true; think('pimc', { st, know: G.know, p: 0, opts: { budget: 140, minS: 12 } }).then(ev => { if (G && G.stepKey === key) { G.evals = ev; $('#ghint').disabled = false; } }); }
     return;
   }
   G.busy = true; markLegal();
-  if (det) return later(() => doClaim(p), Math.min(900, botDelay()));
   const t0 = performance.now();
-  later(() => {
-    const c = botMove(p);
+  botMove(p).then(c => {
+    if (!G || G.stepKey !== key || G.claimed) return;
     later(() => playMove(p, c), Math.max(0, botDelay() - (performance.now() - t0)));
-  }, 60);
+  });
 }
-function botMove(p) {
+// الفرش: أول ما تنحسم النتيجة يطلع الزر للاعب فوراً، والبوتات ما بتفرش
+function checkClaim() {
+  const st = G.st; if (G.claimable || G.claimed || st.over) return;
+  const left = st.hands.reduce((a, h) => a + h.length, 0);
+  if (left < 4 || left > (st.ct === 'trix' ? 18 : 22)) return;
+  const n = st.played.length, d = G.dealNo;
+  think('det', { st, limit: 18000 }).then(det => {
+    if (!G || G.dealNo !== d || G.claimed || G.claimable || !det || G.st.over || G.phase !== 'play') return;
+    if (G.st.played.length < n) return;
+    G.claimable = true; setClaim(true); buzz(12); sfx('chime');
+  });
+}
+async function botMove(p) {
   const st = G.st, L = E.legal(st, p); if (!L.length) return null; if (L.length === 1) return L[0];
-  const ev = A.pimc(st, G.know, p, { budget: 75, minS: 8 });
+  const ev = await think('pimc', { st, know: G.know, p, opts: { budget: 75, minS: 8 } });
   const best = ev[0].v, near = ev.filter(e => e.v >= best - 1.5).map(e => e.c), style = persona(p)?.style;
   if (near.length > 1 && style === 'high') return near.sort((a, b) => E.rank(b) - E.rank(a))[0];
   if (near.length > 1 && style === 'low') return near.sort((a, b) => E.rank(a) - E.rank(b))[0];
@@ -290,14 +333,14 @@ function botMove(p) {
 }
 
 export function humanPlay(c) {
-  if (!G || G.paused || G.busy || G.phase !== 'play' || G.st.turn !== 0) return;
-  if (!E.legal(G.st, 0).includes(c)) { buzz(15); return; }
+  if (!G || G.paused || G.busy || G.claimed || G.phase !== 'play' || G.st.turn !== 0) return;
+  if (!E.legal(G.st, 0).includes(c)) return tapCard(c);
   if (G.coach) rate(c);
-  playMove(0, c);
+  G.sel = null; playMove(0, c);
 }
 function playMove(p, c) {
   const st = G.st;
-  if (st.over || p !== st.turn || (c != null && !st.hands[p].includes(c))) return; G.busy = true; setStatus(''); $('#gclaim').hidden = true;
+  if (G.claimed || st.over || p !== st.turn || (c != null && !st.hands[p].includes(c))) return; G.busy = true; setStatus('');
   let from = null, handEl = null;
   if (c != null) {
     if (p === 0) { handEl = $(`#ghand [data-c="${c}"]`); from = rectOf(handEl); }
@@ -307,14 +350,13 @@ function playMove(p, c) {
   const ev = E.play(st, c);
   if (c != null) { sfx('card'); if (p === 0) buzz(8); }
   if (p === 0 && handEl) { handEl.remove(); setTimeout(layoutHand, 90); }
-  else if (p) updateSeat(p);
-  renderHud();
+  updateSeat(p); renderHud(); markLegal();
   if (st.ct === 'trix') {
     if (c == null) { say(p, 'باس'); sfx('pop'); }
     else {
       renderBoard(); const el = $(`#gboard [data-c="${c}"]`);
       flyFrom(el, from, { rot: p === 1 ? -20 : p === 3 ? 20 : 0 });
-      if (ev.finished) { later(() => { sayPh(p, 'first'); popup(p, [200, 150, 100, 50][ev.finished - 1]); }, 300); if (p === 0 && ev.finished === 1) { S.P.stats.trixFirst++; } }
+      if (ev.finished) { later(() => { sayPh(p, 'first'); popup(p, [200, 150, 100, 50][ev.finished - 1]); renderScore(); }, 300); if (p === 0 && ev.finished === 1) { S.P.stats.trixFirst++; } }
     }
     for (let q = 1; q <= 3; q++) updateSeat(q);
     if (st.over) { G.busy = true; return later(endDeal, 900); }
@@ -323,17 +365,18 @@ function playMove(p, c) {
   const tc = document.createElement('div'); tc.className = 'tc p' + p; tc.innerHTML = cardHTML(c, st.dbl[c] != null ? 'dblg' : '');
   $('#gtrick').appendChild(tc); flyFrom(tc.firstElementChild, from, { rot: p === 1 ? -25 : p === 3 ? 25 : 0 });
   if (!ev.trick) return later(step, 260 * K());
+  // الرابح يتوهج لحظة قبل ما تنسحب اللطشة
+  const wi = ev.trick.findIndex(x => x.p === ev.winner), wel = $('#gtrick').children[wi]; if (wel) later(() => wel.classList.add('win'), 420 * K());
   later(() => sweep(ev), 820 * K() + 120);
 }
 async function sweep(ev) {
   const W = ev.winner, to = rectOf(W === 0 ? $('#gmeav') : $('#seat' + W + ' .av'));
   sfx('sweep');
   await Promise.all([...$$('#gtrick .tc')].map(el => flyTo(el, to)));
+  if (!G || G.claimed) return;
   $('#gtrick').innerHTML = '';
-  if (!G) return;
   const st = G.st;
   popup(W, ev.lost); for (const [d, b] of ev.bonuses) { later(() => popup(d, b), 350); if (d === 0) S.P.stats.dblWin++; }
-  // التعليقات والإحصائيات
   const penCards = ev.trick.filter(x => E.penParts(st, x.c).pen || (st.ct !== 'ltoosh' && x.c === E.KH && E.flags(st.ct).k));
   if (penCards.length && ev.lost <= -25) {
     if (W) sayPh(W, 'tookBig');
@@ -345,19 +388,23 @@ async function sweep(ev) {
   later(step, 200);
 }
 function doClaim(p) {
-  const st = G.st; G.busy = true; setStatus('');
-  if (p === 0) { bubble(0, 'فرشت!'); S.P.stats.claims++; } else sayPh(p, 'claim');
-  sfx('chime');
-  later(() => {
+  if (!G || G.claimed) return;
+  const st = G.st; G.claimed = true; G.busy = true; G.tok = Math.random(); G.q = []; setClaim(false); setStatus('');
+  bubble(0, 'فرشت!'); S.P.stats.claims++; sfx('chime'); buzz(20);
+  const t = G.tok;
+  setTimeout(() => {
+    if (!G || G.tok !== t) return;
     E.finishAny(st); $('#gtrick').innerHTML = '';
     if (st.ct === 'trix') renderBoard();
     renderHand(false); for (let q = 1; q <= 3; q++) updateSeat(q); renderScore(); endDeal();
   }, 900);
 }
-export function humanClaim() { if (G && G.phase === 'play' && G.st.turn === 0 && !G.busy) doClaim(0); }
+export function humanClaim() { if (G && G.phase === 'play' && G.claimable && !G.claimed && !G.paused) doClaim(0); }
 
 function endDeal() {
-  const st = G.st; G.phase = 'end';
+  if (!G || G.phase === 'end') return;
+  const st = G.st; G.phase = 'end'; setClaim(false);
+  if (st.ct === 'ltoosh' && st.ds[0] === 0) S.P.stats.cleanL = (S.P.stats.cleanL || 0) + 1;
   G.scores = G.scores.map((v, i) => v + st.ds[i]);
   G.hist.push({ n: G.dealNo, ct: st.ct, o: owner(), ds: st.ds.slice() });
   S.P.stats.deals++;
@@ -390,17 +437,14 @@ function gameOver() {
   else { won = order[0] === 0; head = won ? 'فزت بالمباراة!' : 'الفائز: ' + pName(order[0]); }
   const st = S.P.stats; st.games++; if (won) st.wins++; st.modes = { ...(st.modes || {}), [G.mode]: 1 };
   if (G.coach && G.moves >= 20) st.best = Math.max(st.best || 0, Math.round(G.good / G.moves * 100));
-  // ترتيب الشلّة
-  const winners = G.team ? (won ? [0, 2] : (s[1] + s[3] > s[0] + s[2] ? [1, 3] : [])) : [order[0]];
-  for (let p = 0; p < 4; p++) { const k = p === 0 ? 'me' : G.players[p].id; const r = S.P.rank[k] || { g: 0, w: 0, pts: 0 }; r.g++; if (winners.includes(p)) r.w++; r.pts += s[p]; S.P.rank[k] = r; }
   let xp = (G.variant === 'trix' ? 50 : 30) + (won ? 80 : 0);
-  if (won) { confetti(); sfx('win'); } else { const w = winners.find(p => p); if (w) sayPh(w, 'win'); }
+  if (won) { confetti(); sfx('win'); } else { const w = G.team ? (s[1] + s[3] > s[0] + s[2] ? 1 : 0) : order[0]; if (w) sayPh(w, 'win'); }
   clearSnap();
   sheet(`<h2>${head}</h2>
     ${order.map((p, i) => `<div class="erow ${i === 0 ? 'win' : ''}">${avatarHTML(pAv(p), pName(p)[0], 'sm')}<span class="en">${i + 1}. ${esc(pName(p))}</span><b>${fmt(s[p])}</b></div>`).join('')}
     ${G.coach && G.moves ? `<p>دقة قراراتك: <b>${Math.round(G.good / G.moves * 100)}%</b> من ${G.moves} قرار.</p>` : ''}
     <p class="xpg">+${xp} خبرة</p>
-    <div class="row"><button class="btn" data-a="again">العب مرة أخرى</button><button class="btn ghost" data-a="home">الرئيسية</button></div>`,
+    <div class="row"><button class="btn" data-a="again">جولة كمان</button><button class="btn ghost" data-a="home">رجوع</button></div>`,
     { dismiss: false, cls: 'compact', onClick: e => {
       const b = e.target.closest('[data-a]'); if (!b) return; closeSheet();
       const mode = G.mode, coach = G.coach; G = null;
@@ -461,7 +505,7 @@ export function showMenu(settingsHTML) {
       } });
     } });
 }
-function showScores() {
+export function showScores() {
   const s = G.scores;
   sheet(`<h2>النتائج</h2>
     ${G.team ? `<div class="teams"><div><span>نحن</span><b>${fmt(s[0] + s[2])}</b></div><div><span>هم</span><b>${fmt(s[1] + s[3])}</b></div></div>` : ''}
@@ -474,3 +518,14 @@ function showLast() {
   sheet(`<h2>آخر لطشة</h2><div class="lastt">${lt.t.map(x => `<div>${cardHTML(x.c)}<span>${esc(pName(x.p))}</span></div>`).join('')}</div><p>أكلها <b>${esc(pName(lt.w))}</b>.</p>`, { cls: 'compact' });
 }
 addEventListener('resize', () => { if (G) layoutHand(); });
+bindDrag();
+// ضغطة مطوّلة على وسط الطاولة: تشوف آخر لطشة
+(() => {
+  const tb = $('#gtable'); let tm = 0;
+  const hide = () => { clearTimeout(tm); $('#gpeek').hidden = true; };
+  tb.addEventListener('pointerdown', e => {
+    if (!G || !G.st || G.st.ct === 'trix' || !G.st.last || e.target.closest('.seat')) return;
+    tm = setTimeout(() => { const lt = G.st.last; $('#gpeek').innerHTML = `<b>آخر لطشة · أكلها ${esc(pName(lt.w))}</b>` + lt.t.map(x => `<div class="tc p${x.p}">${cardHTML(x.c)}</div>`).join(''); $('#gpeek').hidden = false; buzz(8); }, 260);
+  });
+  addEventListener('pointerup', hide); addEventListener('pointercancel', hide);
+})();

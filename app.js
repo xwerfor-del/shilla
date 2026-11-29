@@ -3,86 +3,133 @@ import * as E from './engine.js';
 import * as S from './store.js';
 import * as C from './cloud.js';
 import * as Game from './game.js';
-import { TABLES, MODES, PERSONAS, ACH, LESSONS, DRILLS, FLAGS, flagHTML, xpFor, MAX_LV, BANNED } from './data.js';
-import { fxCfg, sfx, unlockAudio, cardHTML } from './fx.js';
-import { $, $$, esc, fmt, sheet, closeSheet, sheetOpen, toast, avatarHTML } from './ui.js';
+import { TABLES, MODES, LESSONS, DRILLS, FLAGS, flagHTML, xpFor, MAX_LV, BANNED, TIERS } from './data.js';
+import { fxCfg, sfx, buzz, unlockAudio, cardHTML } from './fx.js';
+import { $, $$, esc, fmt, sheet, closeSheet, sheetOpen, toast, avatarHTML, ic } from './ui.js';
 
 const P = () => S.P;
 let cloudState = 'loading'; // loading | on | off
 
 /* ================= التشغيل ================= */
-function applyCfg() { Object.assign(fxCfg, { sound: P().cfg.sound, haptic: P().cfg.haptic, motion: P().cfg.motion, speed: P().cfg.speed }); $('#gsound').classList.toggle('off', !fxCfg.sound); }
+function applyCfg() { Object.assign(fxCfg, { sound: P().cfg.sound, haptic: P().cfg.haptic, motion: P().cfg.motion, speed: P().cfg.speed }); }
 S.onNotify((kind, v) => {
-  if (kind === 'level') { toast(`<b>مستوى جديد: ${v}</b> — لقبك «${S.title(v)}»`); sfx('chime'); }
-  if (kind === 'table') toast(`<b>فُتحت طاولة جديدة:</b> ${v.name}`);
-  if (kind === 'ach') { toast(`<b>إنجاز جديد:</b> ${v} (+50 خبرة)`); sfx('chime'); }
+  if (kind === 'level') { toast(`<b>مستوى ${v}!</b> كمّل هيك`); sfx('chime'); }
+  if (kind === 'table') toast(`<b>انفتحت طاولة جديدة:</b> ${v.name}`);
+  if (kind === 'title') { toast(`<b>${v.d.name}</b> صار ${TIERS[v.t - 1]}`); sfx('chime'); }
 });
-S.onChange(() => { updChip(); });
-Game.setHooks({ onExit: () => { location.hash = '#home'; route(); }, onDone: () => { location.hash = '#home'; route(); }, onRules: showRules });
+S.onChange(() => updBell());
+Game.setHooks({ onExit: () => { location.hash = '#play'; route(); }, onDone: () => { location.hash = '#play'; route(); }, onRules: showRules });
 
-function updChip() { const lv = S.level(); $('#lvchip').textContent = `م${lv} · ${S.title(lv)}`; }
+function updBell() { const n = S.unread(); const el = $('#bellN'); el.hidden = !n; el.textContent = n > 9 ? '9+' : n; }
 
 async function boot() {
-  applyCfg(); updChip(); route();
+  applyCfg(); S.dailyNote(); updBell(); route(true);
   if (!P().cfg.onboard) setTimeout(onboarding, 400);
   try { navigator.serviceWorker && location.protocol === 'https:' && navigator.serviceWorker.register('sw.js'); } catch (e) { }
   const ok = await C.init();
   cloudState = ok ? 'on' : 'off';
-  if (ok) { await S.syncFromCloud(); applyCfg(); updChip(); rerender(); C.onUser(async () => { await S.syncFromCloud(); rerender(); }); }
+  if (ok) { await S.syncFromCloud(); applyCfg(); updBell(); rerender(); C.onUser(async () => { await S.syncFromCloud(); rerender(); }); }
   else rerender();
 }
 
 /* ================= التنقل ================= */
-const VIEWS = ['home', 'play', 'learn', 'profile'];
+const VIEWS = ['home', 'lb', 'play', 'friends', 'profile', 'learn'];
+const TITLE = { lb: 'المتصدرين', play: 'العب', friends: 'الأصدقاء', profile: 'ملفي', learn: 'تعلّم' };
 let curView = 'home';
-function route() {
-  const v = (location.hash || '#home').slice(1); curView = VIEWS.includes(v) ? v : 'home';
+function route(first) {
+  const v = (location.hash || '#home').slice(1), prev = curView; curView = VIEWS.includes(v) ? v : 'home';
   for (const x of VIEWS) $('#v-' + x).hidden = x !== curView;
-  $$('#nav a').forEach(a => a.setAttribute('aria-current', a.dataset.v === curView ? 'page' : 'false'));
+  const navV = curView === 'learn' ? 'home' : curView;
+  $$('#nav a').forEach(a => a.setAttribute('aria-current', a.dataset.v === navV ? 'page' : 'false'));
+  $('#ttl').innerHTML = curView === 'home' ? '<b class="logo">الشلّة</b>'
+    : curView === 'learn' ? `<button class="bk" data-back="1" aria-label="رجوع">${ic('back')}</button><h1>${TITLE.learn}</h1>` : `<h1>${TITLE[curView]}</h1>`;
+  if (curView !== 'learn') learnTab = null;
   rerender(); scrollTo(0, 0);
+  if (!first && prev !== curView) { // انتقال ناعم باتجاه الصفحة
+    const el = $('#v-' + curView), dir = VIEWS.indexOf(curView) > VIEWS.indexOf(prev) ? -1 : 1;
+    el.style.setProperty('--dx', (dir * 18) + 'px'); el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter');
+  }
 }
 function rerender() {
   if (document.body.classList.contains('ingame')) return;
-  ({ home: renderHome, play: renderPlay, learn: renderLearn, profile: renderProfile })[curView]();
+  ({ home: renderHome, lb: renderLb, play: renderPlay, friends: renderFriends, profile: renderProfile, learn: renderLearn })[curView]();
 }
-addEventListener('hashchange', route);
+addEventListener('hashchange', () => route());
+
+/* ================= قطع مشتركة ================= */
+const lvInfo = () => { const lv = S.level(), a = xpFor(lv), b = lv < MAX_LV ? xpFor(lv + 1) : a; return { lv, pc: lv < MAX_LV ? Math.round((P().xp - a) / (b - a) * 100) : 100, left: lv < MAX_LV ? b - P().xp : 0 }; };
+const xpBar = () => { const L = lvInfo(); return `<div class="lvrow"><span class="lv">مستوى ${L.lv}</span><span class="xp"><i style="width:${L.pc}%"></i></span></div><div class="note">${L.left ? `${L.left} خبرة للمستوى ${L.lv + 1}` : 'وصلت لأعلى مستوى'}</div>`; };
+const meName = () => esc(P().name || 'لاعب جديد');
+const item = (icon, title, sub, attrs = '', end = ic('chev', 'go'), cls = '') => `<button class="it ${cls}" ${attrs}><span class="ii">${ic(icon)}</span><span class="tx"><b>${title}</b><span>${sub}</span></span>${end}</button>`;
+const soon = '<span class="soon">قريباً</span>';
+function empty(icon, title, text, cta = '') { return `<div class="empty"><span class="eic">${ic(icon)}</span><h3>${title}</h3><p>${text}</p>${cta}</div>`; }
 
 /* ================= الرئيسية ================= */
-function playerCard() {
-  const lv = S.level(), a = xpFor(lv), b = lv < MAX_LV ? xpFor(lv + 1) : a, pc = lv < MAX_LV ? Math.round((P().xp - a) / (b - a) * 100) : 100;
-  return `<div class="card2 pc">${avatarHTML(P().avatar, (P().name || 'أ')[0])}<div class="meta"><b>${esc(P().name || 'لاعب جديد')}</b> ${P().flag ? flagHTML(P().flag) : ''}<div class="xp"><i style="width:${pc}%"></i></div><span class="note">المستوى ${lv} · ${S.title(lv)}${lv < MAX_LV ? ` · ${b - P().xp} للمستوى التالي` : ''}</span></div></div>`;
-}
-function renderHome() {
-  const t = TABLES.find(x => x.id === P().cfg.table) || TABLES[0];
+function resumeInfo() {
   const live = Game.current(), snap = !live && Game.hasSnapshot() ? Game.snapshotInfo() : null;
-  const resume = live && live.phase !== 'over' ? { mode: MODES.find(m => m.id === live.mode), deal: live.dealNo, total: live.total, coach: live.coach } : snap;
-  $('#v-home').innerHTML = `
-    <div class="hero"><img src="t-${t.id}.jpg" alt=""><div class="tx"><b>اجلس إلى الطاولة</b><a class="btn wide" href="#play">العب الآن</a></div></div>
-    ${resume && resume.mode ? `<div class="resume"><div class="t"><b>مباراة متوقفة</b><div class="note">${resume.mode.name}${resume.coach ? ' مع المدرب' : ''} · الجولة ${resume.deal} من ${resume.total}</div></div><button class="btn" data-a="resume">متابعة</button></div>` : ''}
-    ${playerCard()}
-    <div class="sec"><h2>ترتيب الشلّة</h2><button class="link" data-a="rank">عرض الكل</button></div>
-    <div class="card2 rank">${rankRows(4)}</div>`;
+  return live && live.phase !== 'over' ? { mode: MODES.find(m => m.id === live.mode), deal: live.dealNo, total: live.total, coach: live.coach } : snap;
 }
-function rankRows(limit) {
-  const R = P().rank, rows = Object.entries(R).map(([k, r]) => ({ k, ...r }));
-  if (!rows.find(r => r.k === 'me')) rows.push({ k: 'me', g: 0, w: 0, pts: 0 });
-  rows.sort((a, b) => b.w - a.w || b.pts - a.pts);
-  const show = limit ? rows.slice(0, limit) : rows;
-  if (rows.length === 1) return '<p class="muted">العب مباراتك الأولى، وسيظهر هنا ترتيبك بين أفراد الشلّة.</p>';
-  return show.map(r => { const i = rows.indexOf(r) + 1, me = r.k === 'me', per = PERSONAS[r.k];
-    return `<div class="rrow ${me ? 'me' : ''}"><span class="n">${i}</span>${avatarHTML(me ? P().avatar : `a-${per.av}.jpg`, me ? (P().name || 'أ')[0] : per.name[0], 'sm')}<span class="nm">${esc(me ? (P().name || 'أنت') : per.name)}</span><span class="note">${r.g} مباراة</span><span class="w">${r.w} فوز</span></div>`; }).join('');
+function nextLesson() { for (let i = 0; i < LESSONS.length; i++) for (let j = 0; j < LESSONS[i].ls.length; j++) if (!P().done[i + '-' + j]) return LESSONS[i].ls[j][0]; return null; }
+function renderHome() {
+  const r = resumeInfo(), dd = P().daily[S.today()], nl = nextLesson();
+  const h = new Date().getHours(), greet = h < 12 ? 'صباح الخير' : h < 18 ? 'أهلاً' : 'مساء الخير';
+  $('#v-home').innerHTML = `
+    <div class="cd me">${avatarHTML(P().avatar, (P().name || 'أ')[0], 'md')}<div class="mt"><b>${greet} ${meName()} ${P().flag ? flagHTML(P().flag) : ''}</b>${xpBar()}</div></div>
+    ${r && r.mode ? `<div class="cd resume">${item('play', 'كمّل لعبتك', `${r.mode.name}${r.coach ? ' مع المدرب' : ''} · الجولة ${r.deal} من ${r.total}`, 'data-a="resume"', '<span class="pill-btn">كمّل</span>', 'flat')}</div>` : ''}
+    <div class="list">
+      ${item('star', 'تحدي اليوم', dd ? 'أنجزته اليوم ✓ · ارجع بكرا' : 'موقف واحد، اختار الورقة الصح · +50 خبرة', 'data-go="daily"', ic('chev', 'go'), dd ? 'done' : 'hot')}
+      ${item('book', 'تعلّم', nl ? 'الدرس الجاي: ' + esc(nl) : 'خلصت كل الدروس · جرّب التمارين', 'data-go="learn"')}
+    </div>`;
+}
+
+/* ================= المتصدرين ================= */
+function renderLb() {
+  $('#v-lb').innerHTML = `<div class="seg3"><span class="on">هالأسبوع</span><span>كل الأوقات</span><span>أصدقائي</span></div>
+    <div class="podium ghost"><div class="p2"><i></i><s>2</s></div><div class="p1"><i></i><s>1</s></div><div class="p3"><i></i><s>3</s></div></div>
+    ${empty('crown', 'المتصدرين جايين مع الأونلاين', 'لما يفتح اللعب الأونلاين رح تتنافس هون مع لاعبين حقيقيين. النقاط بتنحسب من المباريات الأونلاين بس.')}`;
 }
 
 /* ================= العب ================= */
-function tablesStrip(cls = 'tables') {
-  return `<div class="${cls}">${TABLES.map(t => { const ok = S.unlocked(t); return `<button class="tt ${ok ? '' : 'lock'}" data-table="${t.id}" aria-pressed="${P().cfg.table === t.id}"><span class="th" data-l="المستوى ${t.lv}"><img src="t-${t.id}.jpg" alt="" loading="lazy"></span>${t.name}</button>`; }).join('')}</div>`;
-}
 function renderPlay() {
-  $('#v-play').innerHTML = `<h2>اختر اللعبة</h2>
-    <div class="modes">${MODES.map(m => `<button class="mode" data-mode="${m.id}" aria-pressed="${P().cfg.mode === m.id}"><span class="ic ${m.su === '♥' || m.su === '♦' ? 'r' : ''}">${m.su}</span><span><b>${m.name}</b><span>${m.sub}</span></span><span class="ck"></span></button>`).join('')}</div>
-    <div class="sec"><h2>الطاولة</h2><span class="note">8 طاولات تُفتح حتى المستوى 30</span></div>
-    ${tablesStrip()}
-    <button class="btn wide" data-a="start">ابدأ المباراة</button>`;
+  const m = MODES.find(x => x.id === P().cfg.mode) || MODES[0], t = TABLES.find(x => x.id === P().cfg.table) || TABLES[0], r = resumeInfo();
+  $('#v-play').innerHTML = `
+    <div class="bots" style="--bg:url(t-${t.id}.jpg)">
+      <div class="bt"><span class="tag3">${ic('bot')} ضد البوتات</span><b>${m.name}</b><span>طاولة ${t.name}</span></div>
+      <div class="bb"><button class="btn" data-a="start">${ic('play')} ابدأ</button><button class="btn glass" data-a="setup">تغيير</button></div>
+    </div>
+    ${r && r.mode ? `<div class="cd resume">${item('play', 'كمّل لعبتك', `${r.mode.name} · الجولة ${r.deal} من ${r.total}`, 'data-a="resume"', '<span class="pill-btn">كمّل</span>', 'flat')}</div>` : ''}
+    <h2 class="sh">أونلاين</h2>
+    <div class="list off">
+      ${item('bolt', 'لعب سريع', 'ادخل مع لاعبين حقيقيين', 'disabled', soon)}
+      ${item('plus', 'إنشاء غرفة', 'عامة أو خاصة، وادعُ أصحابك', 'disabled', soon)}
+      ${item('hash', 'انضمام بكود', 'اكتب كود الغرفة', 'disabled', soon)}
+    </div>`;
+}
+function setupSheet() {
+  sheet(`<h2>ضد البوتات</h2><h3 class="sh2">نوع اللعبة</h3>
+    <div class="mgrid">${MODES.map(m => `<button class="mg" data-mode="${m.id}" aria-pressed="${P().cfg.mode === m.id}"><i class="${m.su === '♥' || m.su === '♦' ? 'r' : ''}">${m.su}</i><b>${m.name}</b><span>${m.team ? 'إنت وشريكك' : 'كل واحد لحاله'}</span></button>`).join('')}</div>
+    <h3 class="sh2">الطاولة <span class="note">${TABLES.filter(S.unlocked).length} من 8 مفتوحة</span></h3>${tablesStrip()}
+    <button class="btn wide" data-go="start">${ic('play')} ابدأ</button>`, { cls: 'compact', onClick: e => {
+      const md = e.target.closest('[data-mode]'); if (md) { P().cfg.mode = md.dataset.mode; S.save(); $$('#sheetPanel [data-mode]').forEach(b => b.setAttribute('aria-pressed', b === md)); buzz(5); return; }
+      const tb = e.target.closest('[data-table]'); if (tb) return pickTable(tb);
+      if (e.target.closest('[data-go="start"]')) { closeSheet(); Game.clearSnap(); Game.start(P().cfg.mode); }
+    }, onClose: () => { if (curView === 'play') renderPlay(); } });
+}
+function tablesStrip(cls = 'tables') {
+  return `<div class="${cls}">${TABLES.map(t => { const ok = S.unlocked(t); return `<button class="tt ${ok ? '' : 'lock'}" data-table="${t.id}" aria-pressed="${P().cfg.table === t.id}"><span class="th"><img src="t-${t.id}.jpg" alt="" loading="lazy">${ok ? '' : `<em>${ic('lock')}م${t.lv}</em>`}</span><span class="tn">${t.name}</span></button>`; }).join('')}</div>`;
+}
+function pickTable(tb) {
+  const T = TABLES.find(x => x.id === tb.dataset.table);
+  if (!S.unlocked(T)) { buzz(20); return toast(`<b>${T.name}</b> بتنفتح بالمستوى ${T.lv}`); }
+  P().cfg.table = T.id; S.save(); buzz(5); $$('[data-table]').forEach(b => b.setAttribute('aria-pressed', b.dataset.table === T.id));
+}
+
+/* ================= الأصدقاء ================= */
+function renderFriends() {
+  const u = C.user(), needAcc = !u || u.anon, needUn = !P().username;
+  const cta = needAcc ? `<button class="btn" data-acc="register">اعمل حساب</button>` : needUn ? `<button class="btn" data-a="edit">اختار اسم مستخدم</button>` : '';
+  $('#v-friends').innerHTML = `<div class="search off">${ic('users')}<span>ابحث باسم المستخدم…</span></div>
+    ${empty('users', 'الأصدقاء جايين قريباً', 'رح تقدر تضيف أصحابك باسم المستخدم، تقبل طلباتهم، وتشوف مين متصل وتعزمهم على طاولتك.' + (needAcc ? '<br>جهّز حالك: الأصدقاء بدهم حساب.' : needUn ? '<br>جهّز حالك: اختار اسم مستخدم ليلاقوك.' : ''), cta)}`;
 }
 
 /* ================= تعلّم ================= */
@@ -91,12 +138,10 @@ function renderLearn() {
   const done = Object.keys(P().done).length, solved = Object.keys(P().drills).length, di = dailyIdx(), dd = P().daily[S.today()];
   if (learnTab === 'lessons') return renderLessons();
   if (learnTab === 'drills') return renderDrills();
-  $('#v-learn').innerHTML = `<h2>تعلّم التركس</h2>
+  $('#v-learn').innerHTML = `
     <div class="card2"><b>مسارك</b><div class="xp"><i style="width:${Math.round(done / 16 * 100)}%"></i></div><span class="note">أنهيت ${done} من 16 درساً · حللت ${solved} من ${DRILLS.length} تمارين</span></div>
-    <button class="li" data-l="lessons"><span class="ic" style="background:#2A2116;color:var(--gold2)"><svg viewBox="0 0 24 24" width="24" height="24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5"/></svg></span><span><b>الدروس</b><span>4 مراحل من القواعد إلى الاحتراف</span></span><span class="pg">${done}/16</span></button>
-    <button class="li" data-l="drills"><span class="ic" style="background:#1D2620;color:#7FD3A1">◎</span><span><b>تمارين المواقف</b><span>اختر الورقة الصحيحة في موقف حقيقي</span></span><span class="pg">${solved}/${DRILLS.length}</span></button>
-    <button class="li" data-l="coach"><span class="ic" style="background:#2A1A20;color:#F08AA0">♥</span><span><b>العب مع المدرب<span class="tag2">للمبتدئين</span></b><span>تلميحات وشرح لكل حركة، ومراجعة بعد كل جولة</span></span></button>
-    <div class="card2"><div class="sec" style="margin:0"><b>تحدّي اليوم</b><span class="link">${dd ? '✓ أنجزته' : '+50 خبرة'}</span></div>${drillHTML(di, true)}</div>`;
+    <div class="list">${item('book', 'الدروس', '4 مراحل من القواعد للاحتراف', 'data-l="lessons"', `<span class="pg">${done}/16</span>`)}${item('cards', 'تمارين المواقف', 'اختار الورقة الصح بموقف حقيقي', 'data-l="drills"', `<span class="pg">${solved}/${DRILLS.length}</span>`)}${item('bulb', 'العب مع المدرب <span class="tag2">للمبتدئين</span>', 'تلميحات وشرح لكل حركة، ومراجعة بعد كل جولة', 'data-l="coach"')}</div>
+    <div class="card2" id="daily"><div class="sec" style="margin:0"><b>تحدّي اليوم</b><span class="link">${dd ? '✓ أنجزته' : '+50 خبرة'}</span></div>${drillHTML(di, true)}</div>`;
 }
 function renderLessons() {
   $('#v-learn').innerHTML = `<button class="link" data-l="back">→ رجوع</button><h2>الدروس</h2>` + LESSONS.map((L, i) => `<div class="card2"><h3>${L.n}</h3>${L.ls.map(([t, pts], j) => { const k = i + '-' + j, ok = P().done[k];
@@ -123,27 +168,44 @@ function drillHTML(i, daily) {
 
 /* ================= ملفي ================= */
 function renderProfile() {
-  const s = P().stats, u = C.user(), lv = S.level();
-  const acct = cloudState === 'loading' ? '<p class="note">جاري الاتصال بالحفظ السحابي…</p>'
-    : cloudState === 'off' ? '<p class="note">الحفظ السحابي غير متاح الآن. تقدّمك محفوظ على هذا الجهاز، وسيُرفع تلقائياً عند توفر الاتصال.</p>'
-    : u && !u.anon ? `<p>مسجّل بالبريد: <b style="direction:ltr;display:inline-block">${esc(u.email)}</b></p><p class="note">تقدّمك محفوظ في حسابك وينتقل معك إلى أي جهاز.</p><div class="row"><button class="btn ghost" data-acc="reset">تغيير كلمة المرور</button><button class="btn ghost" data-acc="logout">تسجيل الخروج</button></div>`
-    : `<p><b>أنت تلعب كضيف.</b></p><p class="note">احفظ حسابك ببريد وكلمة مرور حتى لا يضيع تقدّمك إذا غيّرت جوالك.</p><div class="row"><button class="btn" data-acc="register">احفظ حسابي</button><button class="btn ghost" data-acc="login">لدي حساب</button></div>`;
+  const s = P().stats, u = C.user(), T = S.titles(), wr = s.games ? Math.round(s.wins / s.games * 100) + '%' : '—';
+  const acct = cloudState === 'loading' ? '<p class="note">عم نتصل بالحفظ السحابي…</p>'
+    : cloudState === 'off' ? '<p class="note">الحفظ السحابي مو متاح هلق. تقدّمك محفوظ على هالجهاز، وبينرفع لحاله لما يرجع الاتصال.</p>'
+    : u && !u.anon ? `<p class="note">مسجّل بـ <b class="ltr-in">${esc(u.email)}</b> · تقدّمك محفوظ وبينتقل معك لأي جهاز.</p><div class="row"><button class="btn ghost" data-acc="reset">تغيير كلمة السر</button><button class="btn ghost" data-acc="logout">تسجيل الخروج</button></div>`
+    : `<p><b>إنت عم تلعب كضيف.</b></p><p class="note">احفظ حسابك ببريد وكلمة سر لحتى ما يضيع تقدّمك إذا غيّرت جوالك.</p><div class="row"><button class="btn" data-acc="register">احفظ حسابي</button><button class="btn ghost" data-acc="login">عندي حساب</button></div>`;
+  const sw = (k, label, sub = '') => `<div class="rowx"><span><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span><button class="sw" role="switch" data-sw="${k}" aria-checked="${!!P().cfg[k]}" aria-label="${label}"></button></div>`;
   $('#v-profile').innerHTML = `
-    <div class="card2 prof">${avatarHTML(P().avatar, (P().name || 'أ')[0], 'lg')}<div class="meta"><div class="nm">${esc(P().name || 'لاعب جديد')} ${P().flag ? flagHTML(P().flag) : ''}</div>${P().username ? `<div class="un">@${esc(P().username)}</div>` : ''}<div class="note">المستوى ${lv} من ${MAX_LV} · ${S.title(lv)}</div></div><button class="btn ghost" data-a="edit" style="min-height:40px;padding:0 14px">تعديل</button></div>
-    <div class="card2 acct"><h3 style="margin:0">الحساب</h3>${acct}</div>
-    <div class="stats"><div><b>${s.games}</b><span>مباريات</span></div><div><b>${s.wins}</b><span>انتصارات</span></div><div><b>${s.claims}</b><span>فرش</span></div><div><b>${s.dumpK}</b><span>شايب مهرّب</span></div><div><b>${s.trixFirst}</b><span>أول في التركس</span></div><div><b>${P().xp}</b><span>خبرة</span></div></div>
-    <div class="sec"><h2>طاولاتي</h2><span class="note">${TABLES.filter(S.unlocked).length} من 8</span></div>
+    <div class="cd phead">${avatarHTML(P().avatar, (P().name || 'أ')[0], 'lg')}<div class="mt"><b class="nm">${meName()} ${P().flag ? flagHTML(P().flag) : ''}</b>${P().username ? `<span class="un">@${esc(P().username)}</span>` : '<span class="un muted">بدون اسم مستخدم</span>'}${xpBar()}</div><button class="ib" data-a="edit" aria-label="تعديل الملف"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg></button></div>
+    <div class="stats"><div><b>${s.games}</b><span>مباراة</span></div><div><b>${s.wins}</b><span>فوز</span></div><div><b>${wr}</b><span>نسبة الفوز</span></div><div><b>${s.claims}</b><span>فرش</span></div><div><b>${s.trixFirst}</b><span>أول بالتركس</span></div><div><b>${P().xp}</b><span>خبرة</span></div></div>
+    <h2 class="sh">ألقابي <span class="note">${T.filter(t => t.tier).length} من ${T.length}</span></h2>
+    <div class="titles">${T.map(t => { const nx = t.t[t.tier], prev = t.tier ? t.t[t.tier - 1] : 0, pc = nx ? Math.min(100, Math.round((t.val - prev) / (nx - prev) * 100)) : 100;
+      return `<div class="tl t${t.tier}"><span class="md">${t.ic}</span><div class="tx"><b>${t.name}${t.tier ? `<em>${TIERS[t.tier - 1]}</em>` : ''}</b><small>${t.d}</small><span class="xp"><i style="width:${pc}%"></i></span><small class="num">${nx ? `${t.val.toLocaleString('en')} / ${nx.toLocaleString('en')}` : 'ذهبي مكتمل ✓'}</small></div></div>`; }).join('')}</div>
+    <h2 class="sh">طاولاتي <span class="note">${TABLES.filter(S.unlocked).length} من 8</span></h2>
     ${tablesStrip('tgrid')}
-    <div class="sec"><h2>الإنجازات</h2><span class="note">${ACH.filter(a => P().ach[a[0]]).length} من ${ACH.length}</span></div>
-    <div class="achs">${ACH.map(([id, n, d]) => `<div class="ach ${P().ach[id] ? '' : 'off'}"><span class="md">${P().ach[id] ? '★' : '☆'}</span><div><b>${n}</b><small>${d}</small></div></div>`).join('')}</div>
-    <div class="sec"><h2>الإعدادات</h2></div>
-    <div class="card2">${settingsHTML()}</div>
-    <div class="card2"><button class="rowx" style="width:100%" data-a="privacy"><span>سياسة الخصوصية</span><span class="note">←</span></button><button class="rowx" style="width:100%" data-a="rules"><span>القوانين</span><span class="note">←</span></button>${cloudState === 'on' ? `<button class="rowx" style="width:100%;color:#FF9A90" data-acc="delete"><span>حذف حسابي نهائياً</span><span>←</span></button>` : ''}</div>`;
+    <h2 class="sh">الحساب</h2>
+    <div class="cd acct">${acct}</div>
+    <h2 class="sh">الإعدادات</h2>
+    <div class="cd grp"><h4>الصوت والاهتزاز</h4>${sw('sound', 'الأصوات')}${sw('haptic', 'الاهتزاز')}</div>
+    <div class="cd grp"><h4>اللعب</h4>${sw('oneTap', 'رمي الورقة بضغطة وحدة', 'إذا مطفي: ضغطة بترفع الورقة والتانية بترميها')}${sw('motion', 'الحركة والمؤثرات')}${speedRow()}</div>
+    <div class="cd grp"><button class="rowx" data-a="rules"><b>القوانين</b>${ic('chev', 'go')}</button><button class="rowx" data-a="privacy"><b>سياسة الخصوصية</b>${ic('chev', 'go')}</button>${cloudState === 'on' ? `<button class="rowx danger" data-acc="delete"><b>حذف حسابي نهائياً</b>${ic('chev', 'go')}</button>` : ''}</div>`;
 }
+const speedRow = () => `<div class="rowx"><b>سرعة البوتات</b><div class="seg">${[['slow', 'هادية'], ['normal', 'عادية'], ['fast', 'سريعة']].map(([v, l]) => `<button data-speed="${v}" aria-pressed="${P().cfg.speed === v}">${l}</button>`).join('')}</div></div>`;
 function settingsHTML() {
-  const sw = (k, label) => `<div class="rowx"><span>${label}</span><button class="sw" role="switch" data-sw="${k}" aria-checked="${!!P().cfg[k]}" aria-label="${label}"></button></div>`;
-  return sw('sound', 'الأصوات') + sw('haptic', 'الاهتزاز') + sw('motion', 'حركة الطاولة والمؤثرات') +
-    `<div class="rowx"><span>سرعة البوتات</span><div class="seg" style="margin:0">${[['slow', 'هادئة'], ['normal', 'عادية'], ['fast', 'سريعة']].map(([v, l]) => `<button data-speed="${v}" aria-pressed="${P().cfg.speed === v}">${l}</button>`).join('')}</div></div>`;
+  const sw = (k, label) => `<div class="rowx"><b>${label}</b><button class="sw" role="switch" data-sw="${k}" aria-checked="${!!P().cfg[k]}" aria-label="${label}"></button></div>`;
+  return sw('sound', 'الأصوات') + sw('haptic', 'الاهتزاز') + sw('oneTap', 'رمي بضغطة وحدة') + sw('motion', 'الحركة والمؤثرات') + speedRow();
+}
+
+/* ================= التنبيهات ================= */
+const NIC = { level: 'star', table: 'table', title: 'crown', daily: 'star' };
+function ago(t) { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? 'هلق' : m < 60 ? `من ${m} دقيقة` : m < 1440 ? `من ${Math.round(m / 60)} ساعة` : `من ${Math.round(m / 1440)} يوم`; }
+function showNotes() {
+  const N = P().notes || [];
+  sheet(`<h2>التنبيهات</h2>${N.length ? `<div class="notes">${N.map(n => `<button class="nt ${n.read ? '' : 'new'}" data-nk="${n.kind}"><span class="ii">${ic(NIC[n.kind] || 'bell')}</span><span class="tx"><b>${esc(n.text)}</b><small>${ago(n.at)}</small></span></button>`).join('')}</div>`
+    : empty('bell', 'ما في تنبيهات', 'هون رح يوصلك كل شي جديد: طلبات الصداقة، الدعوات، الألقاب والمستويات.')}`, { cls: 'compact', onClick: e => {
+      const n = e.target.closest('[data-nk]'); if (!n) return; closeSheet();
+      const k = n.dataset.nk; location.hash = k === 'daily' ? '#learn' : k === 'table' ? '#play' : '#profile';
+    } });
+  S.markRead(); updBell();
 }
 
 /* ---------- تعديل الملف ---------- */
@@ -170,7 +232,7 @@ function editProfile() {
         try { await S.flush(); await C.setUsername(un, P().username); P().username = un; }
         catch (err) { btn.disabled = false; $('#uerr').textContent = C.errMsg(err); return; }
       }
-      P().name = name; P().flag = flag; P().avatar = avatar; S.save(); closeSheet(); renderProfile(); toast('<b>حُفظ ملفك</b>');
+      P().name = name; P().flag = flag; P().avatar = avatar; S.save(); closeSheet(); rerender(); toast('<b>حُفظ ملفك</b>');
     } });
   pn.querySelector('#avfile').addEventListener('change', async ev => {
     const f = ev.target.files[0]; if (!f) return;
@@ -206,7 +268,7 @@ function authForm(kind) {
       try {
         if (reg) { await C.register(em, pw); await S.flush(); toast('<b>حُفظ حسابك!</b> تقدّمك الآن في أمان.'); }
         else { await C.login(em, pw); S.resetLocal(); await S.syncFromCloud(); applyCfg(); toast('<b>أهلاً بعودتك!</b>'); }
-        closeSheet(); renderProfile(); updChip();
+        closeSheet(); rerender(); updBell();
       } catch (err) { btn.disabled = false; $('#aerr').textContent = C.errMsg(err); }
     } });
 }
@@ -245,7 +307,7 @@ function showRules() {
 function onboarding(step = 0) {
   const S3 = [
     ['♠', 'أهلاً بك في الشلّة', 'بيت التركس: العب التركس والكومبلكس، يهودي أو شراكة، ضد شخصيات عبقرية لا ترحم.'],
-    ['♛', 'ارتقِ إلى السلطان', '30 مستوى و8 طاولات فاخرة تُفتح كلما تقدّمت. ابدأ من الرمل الصحراوي، ووصولك إلى الأونكس يعني أنك سلطان التركس.'],
+    ['♛', 'كل ما لعبت بتطلع', '30 مستوى و8 طاولات فاخرة بتنفتح كل ما تقدّمت، وألقاب بدرجات برونزي وفضي وذهبي.'],
     ['✦', 'تقدّمك محفوظ', 'تبدأ كضيف فوراً. ومن «ملفي» احفظ حسابك ببريد وكلمة مرور حتى لا يضيع تقدّمك أبداً.'],
   ];
   const [ic, t, d] = S3[step];
@@ -261,31 +323,35 @@ document.addEventListener('click', e => {
   unlockAudio();
   const t = e.target;
   // المباراة
-  const hc = t.closest('#ghand .card'); if (hc) return Game.humanPlay(+hc.dataset.c);
-  if (t.closest('#gmenu')) return Game.showMenu(`<div class="card2" style="margin-top:8px">${settingsHTML()}</div>`);
-  if (t.closest('#gsound')) { P().cfg.sound = !P().cfg.sound; applyCfg(); S.save(false); return; }
+  const hc = t.closest('#ghand .card'); if (hc) { if (!Game.justDragged()) Game.tapCard(+hc.dataset.c); return; }
+  if (t.closest('#gmenu')) return Game.showMenu(`<div class="cd grp" style="margin-top:8px">${settingsHTML()}</div>`);
+  if (t.closest('#gscorebtn')) return Game.showScores();
   if (t.closest('#gclaim')) return Game.humanClaim();
   if (t.closest('#ghint')) return Game.hint();
-  if (t.closest('#greact')) return Game.showReactions();
+  if (t.closest('#greact') || t.closest('[data-seat]')) return Game.showReactions();
   // الإعدادات (في كل مكان)
-  const sw = t.closest('[data-sw]'); if (sw) { const k = sw.dataset.sw; P().cfg[k] = !P().cfg[k]; sw.setAttribute('aria-checked', P().cfg[k]); applyCfg(); S.save(); if (k === 'motion' && Game.current()) { } return; }
+  const sw = t.closest('[data-sw]'); if (sw) { const k = sw.dataset.sw; P().cfg[k] = !P().cfg[k]; sw.setAttribute('aria-checked', P().cfg[k]); applyCfg(); S.save(); buzz(5); return; }
   const sp = t.closest('[data-speed]'); if (sp) { P().cfg.speed = sp.dataset.speed; $$('[data-speed]').forEach(b => b.setAttribute('aria-pressed', b === sp)); applyCfg(); S.save(); return; }
   if (sheetOpen() && t.closest('#sheet')) return;
+  if (t.closest('#bell')) return showNotes();
+  if (t.closest('[data-back]')) { if (learnTab) { learnTab = null; renderLearn(); return scrollTo(0, 0); } history.length > 1 ? history.back() : (location.hash = '#home'); return; }
+  if (t.closest('#nav a')) buzz(5);
   // الصفحات
-  const md = t.closest('[data-mode]'); if (md) { P().cfg.mode = md.dataset.mode; S.save(); $$('[data-mode]').forEach(b => b.setAttribute('aria-pressed', b === md)); return; }
-  const tb = t.closest('[data-table]');
-  if (tb) { const T = TABLES.find(x => x.id === tb.dataset.table); if (!S.unlocked(T)) return toast(`<b>${T.name}</b> تُفتح عند المستوى ${T.lv}`); P().cfg.table = T.id; S.save(); $$('[data-table]').forEach(b => b.setAttribute('aria-pressed', b.dataset.table === T.id)); return; }
+  const tb = t.closest('[data-table]'); if (tb) return pickTable(tb);
+  const go = t.closest('[data-go]')?.dataset.go;
+  if (go === 'learn') { location.hash = '#learn'; return; }
+  if (go === 'daily') { location.hash = '#learn'; setTimeout(() => $('#daily')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 120); return; }
   const a = t.closest('[data-a]')?.dataset.a;
   if (a === 'start') { Game.clearSnap(); return Game.start(P().cfg.mode); }
-  if (a === 'resume') { if (Game.current()) { Game.current().paused = false; document.body.classList.add('ingame'); $('#game').hidden = false; Game.unpause(); Game.layoutHand(); } else Game.resume(); return; }
-  if (a === 'rank') return sheet(`<h2>ترتيب الشلّة</h2><p class="note">ترتيبك بين الشخصيات في كل مبارياتك معهم.</p><div class="rank">${rankRows()}</div>`, { cls: 'compact' });
+  if (a === 'setup') return setupSheet();
+  if (a === 'resume') { if (Game.current()) { document.body.classList.add('ingame'); $('#game').hidden = false; Game.unpause(); Game.layoutHand(); } else Game.resume(); return; }
   if (a === 'edit') return editProfile();
   if (a === 'privacy') return showPrivacy();
   if (a === 'rules') return showRules();
   const acc = t.closest('[data-acc]')?.dataset.acc;
   if (acc === 'register' || acc === 'login') return authForm(acc);
-  if (acc === 'logout') return sheet(`<h2>تسجيل الخروج؟</h2><p class="note">تقدّمك محفوظ في حسابك، وتستطيع الدخول مجدداً متى شئت.</p><div class="row"><button class="btn" data-lo="1">خروج</button></div>`, { cls: 'compact', onClick: async ev => { if (!ev.target.closest('[data-lo]')) return; await S.flush(); await C.logout(); S.resetLocal(); closeSheet(); applyCfg(); renderProfile(); updChip(); } });
-  if (acc === 'reset') { C.reset(C.user().email).then(() => toast('<b>أرسلنا رابط تغيير كلمة المرور إلى بريدك</b>')).catch(err => toast(C.errMsg(err))); return; }
+  if (acc === 'logout') return sheet(`<h2>تسجيل الخروج؟</h2><p class="note">تقدّمك محفوظ بحسابك، وبتقدر ترجع تفوت أي وقت.</p><div class="row"><button class="btn" data-lo="1">خروج</button></div>`, { cls: 'compact', onClick: async ev => { if (!ev.target.closest('[data-lo]')) return; await S.flush(); await C.logout(); S.resetLocal(); closeSheet(); applyCfg(); rerender(); updBell(); } });
+  if (acc === 'reset') { C.reset(C.user().email).then(() => toast('<b>بعتنالك رابط تغيير كلمة السر على بريدك</b>')).catch(err => toast(C.errMsg(err))); return; }
   if (acc === 'delete') return deleteFlow();
   // تعلّم
   const l = t.closest('[data-l]')?.dataset.l;
@@ -299,12 +365,12 @@ document.addEventListener('click', e => {
     if (D.opts) { pk = +d.dataset.o; ok = pk === D.ansO; } else { pk = +d.dataset.c; ok = PC(D.ans.join(' ')).includes(pk); }
     drillState[i] = { pick: pk, ok };
     if (ok) { sfx('good'); if (!P().drills[i]) { P().drills[i] = 1; S.gainXP(25); }
-      if (d.dataset.daily && !P().daily[S.today()]) { P().daily[S.today()] = 1; P().stats.dailyN = (P().stats.dailyN || 0) + 1; S.gainXP(50); toast('<b>أنجزت تحدّي اليوم!</b> +50 خبرة'); } }
+      if (d.dataset.daily && !P().daily[S.today()]) { P().daily[S.today()] = 1; P().stats.dailyN = (P().stats.dailyN || 0) + 1; S.gainXP(50); toast('<b>خلصت تحدي اليوم!</b> +50 خبرة'); } }
     else sfx('bad');
     renderLearn();
   }
 });
 document.addEventListener('keydown', e => {
-  if ((e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('#ghand .card')) { e.preventDefault(); Game.humanPlay(+e.target.dataset.c); }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('#ghand .card')) { e.preventDefault(); Game.tapCard(+e.target.dataset.c); }
 });
 boot();

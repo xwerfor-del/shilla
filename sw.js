@@ -1,6 +1,6 @@
 // الشلّة — عامل الخدمة: يجعل اللعب ضد البوتات يعمل بلا إنترنت
-const V = 'alshilla-v1';
-const CORE = ['./', 'index.html', 'app.css', 'app.js', 'engine.js', 'ai.js', 'game.js', 'store.js', 'cloud.js', 'data.js', 'fx.js', 'ui.js', 'firebase-config.js', 'manifest.webmanifest', 'icon-192.png',
+const V = 'alshilla-v2';
+const CORE = ['./', 'index.html', 'app.css', 'app.js', 'engine.js', 'ai.js', 'game.js', 'store.js', 'cloud.js', 'data.js', 'fx.js', 'ui.js', 'think.js', 'bot-worker.js', 'firebase-config.js', 'manifest.webmanifest', 'icon-192.png',
   ...['sand', 'emerald', 'sapphire', 'amber', 'garnet', 'amethyst', 'ivory', 'onyx'].map(t => `t-${t}.jpg`),
   ...['nizar', 'baeis', 'anas', 'majd', 'abuakar', 'habash', 'abuudai'].map(a => `a-${a}.jpg`)];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });

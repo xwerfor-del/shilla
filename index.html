@@ -15,53 +15,57 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<header class="top">
-  <a class="crest" href="#home"><b>الشلّة</b><small>بيت التركس</small></a>
-  <a class="lvchip" id="lvchip" href="#profile"></a>
+<header class="top" id="top">
+  <div class="ttl" id="ttl"><b class="logo">الشلّة</b></div>
+  <button class="bell" id="bell" aria-label="التنبيهات"><svg class="ic" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 2H4.4z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg><i id="bellN" hidden></i></button>
 </header>
 
 <main id="main">
   <section id="v-home" class="view"></section>
+  <section id="v-lb" class="view" hidden></section>
   <section id="v-play" class="view" hidden></section>
-  <section id="v-learn" class="view" hidden></section>
+  <section id="v-friends" class="view" hidden></section>
   <section id="v-profile" class="view" hidden></section>
+  <section id="v-learn" class="view" hidden></section>
 </main>
 
 <nav class="nav" id="nav">
-  <a href="#home" data-v="home"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>الرئيسية</a>
-  <a href="#play" data-v="play"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="11" height="15" rx="2"/><path d="M14 7l5 1.4a1 1 0 0 1 .7 1.2l-3 10.6"/></svg>العب</a>
-  <a href="#learn" data-v="learn"><svg viewBox="0 0 24 24"><path d="M2 8l10-5 10 5-10 5z"/><path d="M6 10v5c3 2.5 9 2.5 12 0v-5"/></svg>تعلّم</a>
-  <a href="#profile" data-v="profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.5 4.5-6.5 8-6.5s7 2 8 6.5"/></svg>ملفي</a>
+  <a href="#home" data-v="home"><svg class="ic" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4.5v-6h-5v6H5a1 1 0 0 1-1-1z"/></svg><span>الرئيسية</span></a>
+  <a href="#lb" data-v="lb"><svg class="ic" viewBox="0 0 24 24"><path d="M3.5 8.5 8 12l4-7 4 7 4.5-3.5L18.5 19h-13z"/><path d="M6 21.5h12"/></svg><span>المتصدرين</span></a>
+  <a href="#play" data-v="play" class="mid"><i><svg class="ic" viewBox="0 0 24 24"><path d="M8.5 5.8v12.4a.8.8 0 0 0 1.2.7l10-6.2a.8.8 0 0 0 0-1.4l-10-6.2a.8.8 0 0 0-1.2.7z" fill="currentColor" stroke="none"/></svg></i><span>العب</span></a>
+  <a href="#friends" data-v="friends"><svg class="ic" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.6"/><path d="M2.5 20c.8-3.8 3.4-5.6 6.5-5.6s5.7 1.8 6.5 5.6"/><circle cx="17.2" cy="9" r="2.7"/><path d="M16.8 14.4c2.5.3 4.1 1.9 4.7 5"/></svg><span>الأصدقاء</span></a>
+  <a href="#profile" data-v="profile"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.5 4.5-6.5 8-6.5s7 2 8 6.5"/></svg><span>ملفي</span></a>
 </nav>
 
 <!-- شاشة المباراة -->
 <div id="game" hidden>
   <div class="gwrap">
     <header class="ghud">
-      <button class="ib" id="gmenu" aria-label="القائمة"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <button class="ib" id="gmenu" aria-label="القائمة"><svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       <div class="gt"><b id="gtitle"></b><span id="gsub"></span></div>
-      <button class="ib" id="gsound" aria-label="الصوت"><svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4z"/><path class="w" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a9 9 0 0 1 0 12"/></svg></button>
+      <button class="scb" id="gscorebtn" aria-label="النقاط"></button>
     </header>
     <div id="gtable">
       <img id="gbg" alt="">
       <div class="tshade"></div>
       <div id="gfx"></div>
-      <div id="gscore"></div>
+      <div class="felt"></div>
       <div class="seat s2" id="seat2"></div>
       <div class="seat s1" id="seat1"></div>
       <div class="seat s3" id="seat3"></div>
       <div id="gtrick"></div>
       <div id="gboard" hidden></div>
+      <div id="gpeek" hidden></div>
       <div id="gbub"></div>
     </div>
     <div id="gcoach" hidden></div>
     <div id="ghand"></div>
     <footer id="gme">
-      <span id="gmeav"></span><span id="gmename"></span>
+      <span id="gmeav"></span><span class="mn"><b id="gmename"></b><small id="gmesc"></small></span>
       <span id="gstatus" hidden></span>
       <button id="gclaim" class="claim" hidden>افرش</button>
-      <button class="ib" id="ghint" hidden aria-label="تلميح"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg></button>
-      <button class="ib" id="greact" aria-label="ردود سريعة"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg></button>
+      <button class="ib" id="ghint" hidden aria-label="تلميح"><svg class="ic" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg></button>
+      <button class="ib" id="greact" aria-label="ردود سريعة"><svg class="ic" viewBox="0 0 24 24"><path d="M4.5 5.5h15v10.5H10l-5.5 4.5z"/></svg></button>
     </footer>
   </div>
 </div>

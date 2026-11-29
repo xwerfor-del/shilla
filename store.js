@@ -1,13 +1,13 @@
 // الشلّة — الملف الشخصي: يُحفظ على الجهاز دائماً، ويُزامَن مع Firebase عند توفره
 import * as C from './cloud.js';
-import { ACH, levelOf, TITLES, TABLES } from './data.js';
+import { TITLE_DEFS, TIERS, tierOf, levelOf, TABLES } from './data.js';
 
 const KEY = 'alshilla.profile.v1';
 const fresh = () => ({
   v: 1, name: '', username: '', flag: 'SY', avatar: '', xp: 0,
-  stats: { games: 0, wins: 0, deals: 0, claims: 0, dumpK: 0, dumpQ: 0, trixFirst: 0, dblWin: 0, dailyN: 0, best: 0, modes: {} },
-  ach: {}, done: {}, drills: {}, daily: {}, rank: {},
-  cfg: { sound: true, haptic: true, motion: true, speed: 'normal', table: 'sand', mode: 'trix-solo', onboard: false },
+  stats: { games: 0, wins: 0, deals: 0, claims: 0, dumpK: 0, dumpQ: 0, trixFirst: 0, dblWin: 0, cleanL: 0, dailyN: 0, best: 0, modes: {} },
+  tt: {}, notes: [], ach: {}, done: {}, drills: {}, daily: {}, rank: {},
+  cfg: { sound: true, haptic: true, motion: true, speed: 'normal', table: 'sand', mode: 'trix-solo', onboard: false, oneTap: false },
   updatedAt: 0,
 });
 export let P = load();
@@ -28,8 +28,8 @@ export function save(cloud = true) {
 export async function flush() {
   clearTimeout(pushT);
   if (!C.ready()) return;
-  const { cfg, ...rest } = P;
-  try { await C.push({ ...rest, cfg: { table: cfg.table, mode: cfg.mode, sound: cfg.sound, haptic: cfg.haptic, motion: cfg.motion, speed: cfg.speed, onboard: cfg.onboard } }); } catch (e) { }
+  const { cfg, tt, notes, ...rest } = P; // الألقاب والتنبيهات محلية فقط
+  try { await C.push({ ...rest, cfg: { table: cfg.table, mode: cfg.mode, sound: cfg.sound, haptic: cfg.haptic, motion: cfg.motion, speed: cfg.speed, onboard: cfg.onboard, oneTap: !!cfg.oneTap } }); } catch (e) { }
 }
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
 
@@ -38,15 +38,14 @@ export async function syncFromCloud() {
   if (!C.ready()) return;
   try {
     const d = await C.pull();
-    if (d && d.v === 1 && (d.updatedAt || 0) >= (P.updatedAt || 0) - 1000) { P = merge(fresh(), d); save(false); }
+    if (d && d.v === 1 && (d.updatedAt || 0) >= (P.updatedAt || 0) - 1000) { const keep = { tt: P.tt, notes: P.notes }; P = merge(fresh(), d); P.notes = keep.notes || []; P.tt = {}; for (const x of titles()) P.tt[x.id] = x.tier; save(false); }
     else await flush();
   } catch (e) { }
 }
 export function resetLocal() { const cfg = P.cfg; P = fresh(); P.cfg = { ...P.cfg, ...cfg }; save(false); }
 
-/* ---------- المستوى والخبرة والإنجازات ---------- */
+/* ---------- المستوى والخبرة والألقاب ---------- */
 export const level = () => levelOf(P.xp);
-export const title = (lv = level()) => TITLES[lv - 1];
 export const unlocked = t => level() >= t.lv;
 let notify = () => { };
 export const onNotify = f => { notify = f; };
@@ -54,12 +53,32 @@ export function gainXP(n) {
   if (!n) return;
   const b = level(); P.xp += Math.round(n); const a = level();
   if (a > b) {
-    notify('level', a);
-    const t = TABLES.find(t => t.lv > b && t.lv <= a); if (t) notify('table', t);
+    notify('level', a); addNote('level', `وصلت للمستوى ${a}`);
+    const t = TABLES.find(t => t.lv > b && t.lv <= a); if (t) { notify('table', t); addNote('table', `فتحت طاولة ${t.name}`); }
   }
-  checkAch(); save();
+  checkTitles(); save();
 }
-export function checkAch() {
-  for (const [id, n, d, f] of ACH) if (!P.ach[id] && f(P.stats, P)) { P.ach[id] = Date.now(); P.xp += 50; notify('ach', n); }
+// الألقاب تُحسب من الإحصائيات؛ نحفظ آخر درجة شافها اللاعب لنبلّغه بالجديد
+export function checkTitles() {
+  P.tt = P.tt || {};
+  for (const d of TITLE_DEFS) {
+    const t = tierOf(d, P.stats, P), was = P.tt[d.id] || 0;
+    if (t > was) { P.tt[d.id] = t; notify('title', { d, t }); addNote('title', `لقب ${d.name} صار ${TIERS[t - 1]}`); }
+  }
+}
+export const titles = () => TITLE_DEFS.map(d => ({ ...d, tier: tierOf(d, P.stats, P), val: d.v(P.stats, P) }));
+
+/* ---------- التنبيهات (داخل الموقع) ---------- */
+export function addNote(kind, text) {
+  P.notes = [{ kind, text, at: Date.now(), read: false }, ...(P.notes || [])].slice(0, 40);
+  subs.forEach(f => { try { f(P); } catch (e) { } });
+}
+export const unread = () => (P.notes || []).filter(n => !n.read).length;
+export function markRead() { let ch = false; for (const n of P.notes || []) if (!n.read) { n.read = true; ch = true; } if (ch) save(); }
+export function dailyNote() {
+  const k = today(); if (P.daily[k] || (P.notes || []).some(n => n.kind === 'daily' && n.day === k)) return;
+  addNote('daily', 'تحدي اليوم جاهز'); P.notes[0].day = k; save(false);
 }
 export const today = () => new Date().toLocaleDateString('en-CA');
+// أول تشغيل بعد التحديث: نسجّل الدرجات الحالية بصمت حتى لا تتكرر التنبيهات
+if (!P.tt || !Object.keys(P.tt).length) { P.tt = {}; for (const x of titles()) P.tt[x.id] = x.tier; }

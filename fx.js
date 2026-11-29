@@ -1,5 +1,5 @@
 // الشلّة — الصوت والاهتزاز والحركة
-import { suit, rank, RL, SU, cname } from './engine.js';
+import { suit, rank, RL, SU, cname } from './engine.js?v=3';
 
 export const fxCfg = { sound: true, haptic: true, motion: true, speed: 'normal' };
 export const reduced = () => !fxCfg.motion || matchMedia('(prefers-reduced-motion: reduce)').matches;

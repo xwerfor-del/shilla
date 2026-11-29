@@ -1,6 +1,6 @@
 // الشلّة — تفكير البوتات في الخلفية حتى لا تعلق الشاشة
-import * as A from './ai.js';
-import * as E from './engine.js';
+import * as A from './ai.js?v=3';
+import * as E from './engine.js?v=3';
 self.onmessage = e => {
   const { id, kind, a } = e.data; let r = null;
   try {

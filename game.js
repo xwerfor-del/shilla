@@ -1,11 +1,11 @@
 // الشلّة — المباراة: التحكم والعرض والحركة
-import * as E from './engine.js';
-import * as A from './ai.js';
-import { PERSONAS, BOT_IDS, TABLES, MODES, REACTIONS } from './data.js';
-import * as S from './store.js';
-import { fxCfg, sfx, buzz, cardHTML, backHTML, flyFrom, flyTo, ghost, rectOf, wait, K, reduced, confetti, countUp, ambient } from './fx.js';
-import { $, $$, esc, fmt, sheet, closeSheet, toast, avatarHTML } from './ui.js';
-import { think } from './think.js';
+import * as E from './engine.js?v=3';
+import * as A from './ai.js?v=3';
+import { PERSONAS, BOT_IDS, TABLES, MODES, REACTIONS } from './data.js?v=3';
+import * as S from './store.js?v=3';
+import { fxCfg, sfx, buzz, cardHTML, backHTML, flyFrom, flyTo, ghost, rectOf, wait, K, reduced, confetti, countUp, ambient } from './fx.js?v=3';
+import { $, $$, esc, fmt, sheet, closeSheet, toast, avatarHTML } from './ui.js?v=3';
+import { think } from './think.js?v=3';
 
 const SNAP = 'alshilla.game.v1';
 const HAND_ORDER = [1, 0, 3, 2]; // كبة، بستوني، ديناري، سباتي: أحمر، أسود، أحمر، أسود

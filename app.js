@@ -1,11 +1,11 @@
 // الشلّة — الصفحات والحساب والتشغيل
-import * as E from './engine.js';
-import * as S from './store.js';
-import * as C from './cloud.js';
-import * as Game from './game.js';
-import { TABLES, MODES, LESSONS, DRILLS, FLAGS, flagHTML, xpFor, MAX_LV, BANNED, TIERS } from './data.js';
-import { fxCfg, sfx, buzz, unlockAudio, cardHTML } from './fx.js';
-import { $, $$, esc, fmt, sheet, closeSheet, sheetOpen, toast, avatarHTML, ic } from './ui.js';
+import * as E from './engine.js?v=3';
+import * as S from './store.js?v=3';
+import * as C from './cloud.js?v=3';
+import * as Game from './game.js?v=3';
+import { TABLES, MODES, LESSONS, DRILLS, FLAGS, flagHTML, xpFor, MAX_LV, BANNED, TIERS } from './data.js?v=3';
+import { fxCfg, sfx, buzz, unlockAudio, cardHTML } from './fx.js?v=3';
+import { $, $$, esc, fmt, sheet, closeSheet, sheetOpen, toast, avatarHTML, ic } from './ui.js?v=3';
 
 const P = () => S.P;
 let cloudState = 'loading'; // loading | on | off
@@ -25,7 +25,14 @@ function updBell() { const n = S.unread(); const el = $('#bellN'); el.hidden = !
 async function boot() {
   applyCfg(); S.dailyNote(); updBell(); route(true);
   if (!P().cfg.onboard) setTimeout(onboarding, 400);
-  try { navigator.serviceWorker && location.protocol === 'https:' && navigator.serviceWorker.register('sw.js'); } catch (e) { }
+  try {
+    if (navigator.serviceWorker && location.protocol === 'https:') {
+      // لما ينزل تحديث جديد، الصفحة بتتحدّث لحالها مرة وحدة
+      const had = !!navigator.serviceWorker.controller; let done = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !done && !document.body.classList.contains('ingame')) { done = true; location.reload(); } });
+      navigator.serviceWorker.register('sw.js').then(r => r.update()).catch(() => { });
+    }
+  } catch (e) { }
   const ok = await C.init();
   cloudState = ok ? 'on' : 'off';
   if (ok) { await S.syncFromCloud(); applyCfg(); updBell(); rerender(); C.onUser(async () => { await S.syncFromCloud(); rerender(); }); }

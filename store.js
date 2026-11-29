@@ -1,6 +1,6 @@
 // الشلّة — الملف الشخصي: يُحفظ على الجهاز دائماً، ويُزامَن مع Firebase عند توفره
-import * as C from './cloud.js';
-import { TITLE_DEFS, TIERS, tierOf, levelOf, TABLES } from './data.js';
+import * as C from './cloud.js?v=3';
+import { TITLE_DEFS, TIERS, tierOf, levelOf, TABLES } from './data.js?v=3';
 
 const KEY = 'alshilla.profile.v1';
 const fresh = () => ({

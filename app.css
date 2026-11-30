@@ -708,3 +708,10 @@ body.at-home #top{display:none}
 .rowx.vol input[type=range]{flex:1;accent-color:var(--gold2);height:28px}
 .rowx.vol input:disabled{opacity:.35}
 .seg button small{display:block;font-size:10px;opacity:.7}
+
+/* الملصقات */
+.stkpop{position:absolute;width:150px;height:165px;transform:translate(-50%,-100%);z-index:14;pointer-events:none;filter:drop-shadow(0 8px 14px rgba(0,0,0,.5));transition:opacity .3s}
+.stkpop.out{opacity:0}
+.phr .pg.stp{grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:112px}
+.phr .stb{display:grid;place-items:center;background:var(--s2);border-radius:16px;padding:4px;overflow:hidden}
+.phr .stb span{display:block;width:92px;height:100px;pointer-events:none}

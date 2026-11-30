@@ -238,3 +238,6 @@ export async function renderMusic(sec = 30, sr = 44100) {
   return ctx.startRendering();
 }
 document.addEventListener('visibilitychange', () => { if (!AC) return; if (document.hidden) { clearInterval(mT); mT = 0; MG.gain.value = 0; } else music(); });
+
+// للملصقات: مخرج الصوت حسب إعدادات المؤثرات
+export function audioOut() { if (!fxCfg.sound) return null; try { const a = ac(); return { ctx: a, dest: SG }; } catch (e) { return null; } }

@@ -7,8 +7,9 @@ import * as N from './net.js?v=7';
 import * as S from './store.js?v=7';
 import { think } from './think.js?v=7';
 import { showPick, hidePick, chooserHTML, doubleHTML, wasLong } from './pick.js?v=7';
-import { PERSONAS, BOT_IDS, MODES, TABLES, REACTIONS, EMOJIS } from './data.js?v=7';
-import { sfx, buzz, cardHTML, flyFrom, flyTo, rectOf, ambient, confetti, countUp, fxCfg, K, boardHTML, layoutBoard, banner } from './fx.js?v=7';
+import { PERSONAS, BOT_IDS, MODES, TABLES, REACTIONS, EMOJIS, STICKERS } from './data.js?v=7';
+import { stickerAt, stickerThumb } from './stickers.js?v=7';
+import { sfx, buzz, cardHTML, flyFrom, flyTo, rectOf, ambient, confetti, countUp, fxCfg, K, boardHTML, layoutBoard, banner, audioOut } from './fx.js?v=7';
 import { $, $$, esc, fmt, sheet, closeSheet, toast, avatarHTML, histHTML, phrasesHTML } from './ui.js?v=7';
 
 let R = null;                 // الجلسة الحالية بالغرفة
@@ -534,8 +535,11 @@ export const justDragged = () => R && R.dragged && Date.now() - R.dragged < 350;
 export function claim() { if (!R || R.claimSent) return; R.claimSent = true; send('claim', 1); setTimeout(() => R && (R.claimSent = false), 3000); }
 export function reactions() {
   if (R.spec) return;
-  sheet(phrasesHTML(REACTIONS, EMOJIS), { cls: 'compact phs', onClick: e => {
-    const b = e.target.closest('[data-r]'); if (!b) return; closeSheet(); N.push(room('rx'), { s: R.seat, t: b.dataset.r, at: N.now() }); } });
+  sheet(phrasesHTML(REACTIONS, EMOJIS, STICKERS), { cls: 'compact phs', onClick: e => {
+    const b = e.target.closest('[data-r]'); if (!b) return; closeSheet();
+    if (b.dataset.r.startsWith('stk:')) { if (Date.now() - (R.stkAt || 0) < 3000) return toast('استنى شوي قبل الملصق الجاي'); R.stkAt = Date.now(); }
+    N.push(room('rx'), { s: R.seat, t: b.dataset.r, at: N.now() }); } });
+  $$('#sheetPanel [data-sth]').forEach(el => stickerThumb(el, el.dataset.sth));
 }
 export function share() {
   const url = location.origin + location.pathname + '#join=' + R.rid, txt = `تعال العب معي تركس بالشلّة! كود الغرفة: ${R.rid}`;
@@ -613,7 +617,8 @@ export function barAction(k, s) {
 /* ---------- فقاعات ونقاط ---------- */
 function anchor(v) { const tb = $('#gtable').getBoundingClientRect(), r = $('#seat' + v + ' .av').getBoundingClientRect(); return { x: r.left - tb.left + r.width / 2, y: r.top - tb.top, h: r.height }; }
 function bubble(v, text) {
-  if (!R) return; const a = anchor(v), tb = $('#gtable').getBoundingClientRect(), b = document.createElement('div');
+  if (!R) return;
+  if (text.startsWith('stk:')) return stickerAt(v, text.slice(4), audioOut()); const a = anchor(v), tb = $('#gtable').getBoundingClientRect(), b = document.createElement('div');
   b.className = 'bubble'; b.textContent = text; $('#gbub').appendChild(b);
   const w = b.offsetWidth, h = b.offsetHeight, x = Math.min(Math.max(a.x, w / 2 + 8), tb.width - w / 2 - 8);
   let y = v === 2 ? a.y + a.h + 30 : a.y - h - 8; y = Math.min(Math.max(y, 6), tb.height - h - 6);

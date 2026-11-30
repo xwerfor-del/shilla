@@ -72,9 +72,10 @@ export function histHTML({ hist, cols, row, name, total, CNAME, CICON }) {
 }
 
 // الردود السريعة: صف إيموجي، وتحته صفحات 3×3 بتنسحب يمين وشمال
-export function phrasesHTML(list, emojis) {
-  const pages = []; for (let i = 0; i < list.length; i += 9) pages.push(list.slice(i, i + 9));
+export function phrasesHTML(list, emojis, stickers = []) {
+  const pages = []; for (let i = 0; i < stickers.length; i += 6) pages.push(stickers.slice(i, i + 6).map(x => ({ stk: x })));
+  for (let i = 0; i < list.length; i += 9) pages.push(list.slice(i, i + 9));
   return `<div class="phr"><div class="emo">${emojis.map(x => `<button data-r="${x}">${x}</button>`).join('')}</div>
-    <div class="pgs" onscroll="const i=Math.round(Math.abs(this.scrollLeft)/this.clientWidth);this.nextElementSibling.querySelectorAll('i').forEach((d,k)=>d.classList.toggle('on',k===i))">${pages.map(p => `<div class="pg">${p.map(r => `<button data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>`).join('')}</div>
+    <div class="pgs" onscroll="const i=Math.round(Math.abs(this.scrollLeft)/this.clientWidth);this.nextElementSibling.querySelectorAll('i').forEach((d,k)=>d.classList.toggle('on',k===i))">${pages.map(p => `<div class="pg ${p[0] && p[0].stk ? 'stp' : ''}">${p.map(r => r.stk ? `<button class="stb" data-r="stk:${esc(r.stk)}" aria-label="${esc(r.stk)}"><span data-sth="${esc(r.stk)}"></span></button>` : `<button data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>`).join('')}</div>
     <div class="dots">${pages.map((_, k) => `<i class="${k ? '' : 'on'}"></i>`).join('')}</div></div>`;
 }

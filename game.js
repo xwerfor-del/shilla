@@ -1,9 +1,10 @@
 // الشلّة — المباراة: التحكم والعرض والحركة
 import * as E from './engine.js?v=7';
 import * as A from './ai.js?v=7';
-import { PERSONAS, BOT_IDS, TABLES, MODES, REACTIONS, EMOJIS } from './data.js?v=7';
+import { PERSONAS, BOT_IDS, TABLES, MODES, REACTIONS, EMOJIS, STICKERS } from './data.js?v=7';
+import { stickerAt, stickerThumb } from './stickers.js?v=7';
 import * as S from './store.js?v=7';
-import { fxCfg, sfx, buzz, cardHTML, backHTML, flyFrom, flyTo, ghost, rectOf, wait, K, reduced, confetti, countUp, ambient, banner } from './fx.js?v=7';
+import { fxCfg, sfx, buzz, cardHTML, backHTML, flyFrom, flyTo, ghost, rectOf, wait, K, reduced, confetti, countUp, ambient, banner, audioOut } from './fx.js?v=7';
 import { boardHTML, layoutBoard } from './fx.js?v=7';
 import { $, $$, esc, fmt, sheet, closeSheet, toast, avatarHTML, histHTML, phrasesHTML } from './ui.js?v=7';
 import { think } from './think.js?v=7';
@@ -531,9 +532,10 @@ export function hint() {
 }
 
 /* ================= القائمة والتفاعل ================= */
-export function react(text) { bubble(0, text); sfx('pop'); later(() => { const p = 1 + ((Math.random() * 3) | 0); sayPh(p, 'reply'); }, 1300); }
+export function react(text) { if (text.startsWith('stk:')) stickerAt(0, text.slice(4), audioOut()); else { bubble(0, text); sfx('pop'); } later(() => { const p = 1 + ((Math.random() * 3) | 0); sayPh(p, 'reply'); }, 1300); }
 export function showReactions() {
-  sheet(phrasesHTML(REACTIONS, EMOJIS), { cls: 'compact phs', onClick: e => { const b = e.target.closest('[data-r]'); if (!b) return; closeSheet(); react(b.dataset.r); } });
+  sheet(phrasesHTML(REACTIONS, EMOJIS, STICKERS), { cls: 'compact phs', onClick: e => { const b = e.target.closest('[data-r]'); if (!b) return; closeSheet(); react(b.dataset.r); } });
+  $$('#sheetPanel [data-sth]').forEach(el => stickerThumb(el, el.dataset.sth));
 }
 export function showMenu(settingsHTML) {
   const lt = G.st && G.st.last;

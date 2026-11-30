@@ -45,9 +45,11 @@ export function sample(st, know, p, rng = Math.random) {
     for (const c of order) {
       const cand = elig(c).filter(q => need[q] > 0);
       if (!cand.length) { bad = true; break; }
-      let tot = 0; for (const q of cand) tot += need[q];
+      // قراءة الطاولة: اللي فتح نقشة أول مرة غالباً قصير فيها
+      const wt = y => need[y] * (CONV.read && st.ml && st.ml[y] === suit(c) && st.ct !== 'trix' ? .6 : 1);
+      let tot = 0; for (const q of cand) tot += wt(q);
       let x = rng() * tot, q = cand[0];
-      for (const y of cand) { x -= need[y]; if (x <= 0) { q = y; break; } }
+      for (const y of cand) { x -= wt(y); if (x <= 0) { q = y; break; } }
       hands[q].push(c); need[q]--;
     }
     if (!bad && others.every(q => need[q] === 0)) return hands;
@@ -76,6 +78,7 @@ export function quick(st, p, rng = Math.random) {
       if (f.k && suit(c) === 1 && kOut && rank(c) < 13) v += 4;
       if (f.q && h.includes(cid(suit(c), 12)) && !isQ(c)) v -= 6;
       if (len[suit(c)] === 1 && !pv(st, c)) v += 2;
+      if (CONV.qv && !pv(st, c)) v += (4 - Math.min(4, len[suit(c)])) * 1.5;
       return v;
     });
   }
@@ -114,7 +117,7 @@ export function rollout(s, rng = Math.random) { let g = 0; while (!s.over && g++
 /* ---------- PIMC: يجرب كل ورقة في عشرات التوزيعات المحتملة ---------- */
 const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 const util = (s, p) => s.team ? s.ds[p] + s.ds[partner(p)] : s.ds[p];
-export function pimc(st, know, p, { budget = 90, minS = 10, maxS = 90, rng = Math.random } = {}) {
+export function pimc(st, know, p, { budget = 90, minS = 10, maxS = 140, rng = Math.random } = {}) {
   const L = legal(st, p);
   if (L.length <= 1) return L.map(c => ({ c, v: 0, n: 0 }));
   const sums = new Float64Array(L.length); let n = 0; const t0 = now();
@@ -128,32 +131,31 @@ export function pimc(st, know, p, { budget = 90, minS = 10, maxS = 90, rng = Mat
 
 /* ---------- قرارات صاحب المملكة والكشف ---------- */
 const BASE = { king: -18.75, queens: -25, diamonds: -32.5, ltoosh: -48.75, trix: 125, complex: -125 };
-export function chooseContract(hand, avail, owner, team, { samples = 22, rng = Math.random } = {}) {
+// مولّد أرقام بذرة ثابتة: منجرب كل الخيارات على نفس التوزيعات بالضبط، فالمقارنة بتصير أدق بكتير
+function seedRng(seed) { let h = seed >>> 0 || 1; return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return (h >>> 0) / 4294967296; }; }
+export function chooseContract(hand, avail, owner, team, { samples = 40, rng = Math.random } = {}) {
   if (avail.length === 1) return { ct: avail[0], ranked: [{ ct: avail[0], v: 0 }] };
+  const deals = [];
+  for (let k = 0; k < samples; k++) {
+    const mine = new Set(hand), pool = [];
+    for (let c = 0; c < 52; c++) if (!mine.has(c)) pool.push(c);
+    for (let i = pool.length - 1; i > 0; i--) { const j = (rng() * (i + 1)) | 0; [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    let i = 0; deals.push({ hands: [0, 1, 2, 3].map(q => q === owner ? hand.slice() : pool.slice(i, i += 13)), seed: (rng() * 4294967296) >>> 0 });
+  }
   const ranked = avail.map(ct => {
     let sum = 0;
-    for (let k = 0; k < samples; k++) {
-      const mine = new Set(hand), pool = [];
-      for (let c = 0; c < 52; c++) if (!mine.has(c)) pool.push(c);
-      for (let i = pool.length - 1; i > 0; i--) { const j = (rng() * (i + 1)) | 0; [pool[i], pool[j]] = [pool[j], pool[i]]; }
-      const hands = [0, 1, 2, 3].map(() => []); let i = 0;
-      for (let q = 0; q < 4; q++) hands[q] = q === owner ? hand.slice() : pool.slice(i, i += 13);
-      const st = E.newDeal(ct, owner, hands); st.team = team;
-      rollout(st, rng); sum += util(st, owner);
-    }
+    for (const d of deals) { const st = E.newDeal(ct, owner, d.hands.map(h => h.slice())); st.team = team; rollout(st, seedRng(d.seed)); sum += util(st, owner); }
     const ev = sum / samples; return { ct, v: ev - BASE[ct] * (team ? 2 : 1), ev };
   }).sort((a, b) => b.v - a.v);
   return { ct: ranked[0].ct, ranked };
 }
-export function decideDouble(st, p, cards, { samples = 26, bias = 0, rng = Math.random } = {}) {
-  const out = [];
+export function decideDouble(st, p, cards, { samples = 40, bias = 0, rng = Math.random } = {}) {
+  const out = [], deals = [];
+  for (let k = 0; k < samples; k++) deals.push({ hands: sample(st, null, p, rng), seed: (rng() * 4294967296) >>> 0 });
   for (const c of cards) {
     const ev = on => {
       let sum = 0;
-      for (let k = 0; k < samples; k++) {
-        const s = E.clone(st); s.dbl = { ...st.dbl }; if (on) s.dbl[c] = p; else delete s.dbl[c];
-        s.hands = sample(s, null, p, rng); rollout(s, rng); sum += util(s, p);
-      }
+      for (const d of deals) { const s = E.clone(st); s.dbl = { ...st.dbl }; if (on) s.dbl[c] = p; else delete s.dbl[c]; s.hands = d.hands.map(h => h.slice()); rollout(s, seedRng(d.seed)); sum += util(s, p); }
       return sum / samples;
     };
     const gain = ev(true) - ev(false);
@@ -208,17 +210,78 @@ export function contractWhy(hand, ct) {
   return '';
 }
 
-/* ---------- اتفاقات الشريك لما يفتح البوت اللمّة ---------- */
-// 1) بالختيار: ما منفتح كبة إذا ممكن الختيار يكون مع شريكنا
-// 2) منرجّع لشريكنا النقشة اللي فتح فيها أول مرة، ليخلص منها ويقدر يرمي
-export function teamLead(st, p, ev) {
-  if (!st.team || st.ct === 'trix' || st.trick.length || ev.length < 2) return ev;
-  const f = E.flags(st.ct), h = st.hands[p];
-  if (f.k && !st.kk && !h.includes(KH)) { const no = ev.filter(e => suit(e.c) !== 1); if (no.length) ev = no; }
-  const s = st.ml ? st.ml[partner(p)] : -1;
-  if (s >= 0 && !(f.k && s === 1 && !st.kk && !h.includes(KH))) {
-    const back = ev.filter(e => suit(e.c) === s && !(f.k && e.c === KH));
-    if (back.length && back[0].v >= ev[0].v - 25) ev = [...back, ...ev.filter(e => !back.includes(e))];
+/* ---------- اتفاقات الشراكة: لغة الطاولة ----------
+   البوت بيحسب بالمحاكاة شو الأحسن، وهون منطبّق اتفاقات اللاعبين المحترفين
+   بس إذا ما بتكلّف الفريق أكتر من حد معيّن عن أحسن حركة */
+const T_REQ = 25, T_RET = 25, T_AVOID = 12, T_DBL = 20, T_SUIT = 12, T_DISC = 3;
+export const CONV = { ret: 1, avoid: 0, dbl: 1, suit: 1, req: 1, disc: 0, read: 1, qv: 0 };
+// اتفاقات اللغة (الطلب وردّه وأي ورقة نفتح فيها) بس إذا شريك البوت إنسان؛ بين البوتات الحساب الصافي أقوى
+function choose(ev, list, tol) { const best = ev[0].v, ok = list.filter(e => e.v >= best - tol); if (!ok.length) return ev; return [ok[0], ...ev.filter(e => e !== ok[0])]; }
+const voidIn = (know, q, s) => know && know.notHas[q] && know.notHas[q].includes(cid(s, 2)) && know.notHas[q].includes(cid(s, 14));
+function penOut(st, p) { // في عقوبة لسا ما انلعبت ومش معنا؟
+  const f = E.flags(st.ct), h = st.hands[p], m = st.hands[partner(p)] || [];
+  if (f.k && !st.kk && !h.includes(KH) && !st.played.includes(KH)) return true;
+  if (f.q && [0, 1, 2, 3].some(s => { const q = cid(s, 12); return !st.played.includes(q) && !h.includes(q); })) return true;
+  if (f.d && st.played.filter(c => suit(c) === 3).length + h.filter(c => suit(c) === 3).length < 13) return true;
+  return false;
+}
+export function conventions(st, know, p, ev, human = false) {
+  if (!st.team || st.ct === 'trix' || ev.length < 2) return ev;
+  const H = human;
+  const f = E.flags(st.ct), h = st.hands[p], m = partner(p), t = st.trick, pen = c => penParts(st, c).pen;
+  const of = s => ev.filter(e => suit(e.c) === s);
+  if (!t.length) {
+    // 0) بالختيار: ما منفتح كبة إذا ممكن الختيار يكون مع شريكنا
+    if (f.k && !st.kk && !h.includes(KH)) { const no = ev.filter(e => suit(e.c) !== 1); if (no.length) ev = no; }
+    const kRisk = s => f.k && s === 1 && !st.kk && !h.includes(KH);
+    // 1) ردّ الطلب: منرجّع لشريكنا النقشة اللي فتحها، بورقة صغيرة
+    const ms = st.ml ? st.ml[m] : -1, lt = st.last, rs = lt && lt.w === p && lt.t[0].p === m ? suit(lt.t[0].c) : -1;
+    if (H && CONV.ret && rs >= 0 && !kRisk(rs)) { // "ون-تو": شلنا طلب شريكنا، فمنرجّعله نفس النقشة
+      const back = of(rs).filter(e => !pen(e.c)).sort((x, y) => rank(x.c) - rank(y.c));
+      if (back.length) { const r = choose(ev, back, T_RET); if (r !== ev) return r; }
+    }
+    if (false) {
+      const back = of(ms).filter(e => !pen(e.c)).sort((x, y) => rank(x.c) - rank(y.c));
+      if (back.length) { const r = choose(ev, back, T_RET); if (r !== ev) return r; }
+    }
+    // 2) طلب الخصم: ما منفتح النقشة اللي فتحها الخصم (بدّه ياها ترجعله)
+    const opp = [(p + 1) % 4, (p + 3) % 4], oReq = new Set(opp.map(q => st.ml ? st.ml[q] : -1).filter(s => s >= 0 && s !== ms));
+    if (CONV.avoid && oReq.size) { const keep = ev.filter(e => !oReq.has(suit(e.c))); if (keep.length && keep[0].v >= ev[0].v - T_AVOID) ev = [keep[0], ...ev.filter(e => e !== keep[0])]; }
+    // 3) ورقة مدبّلة: إذا الخصم اللي بيلعب آخر واحد دبّل، ما منفتح نقشتها (إلا إذا شريكنا فتحها)
+    //    وإذا الخصم اللي بعدنا دبّل وما معنا أعلى منها، منفتحها بورقة صغيرة لتطلع
+    if (CONV.dbl) for (const k in st.dbl) {
+      const c = +k, q = st.dbl[k]; if (st.played.includes(c) || q === p || q === m) continue;
+      const s = suit(c);
+      if (q === (p + 3) % 4 && ms !== s) { const keep = ev.filter(e => suit(e.c) !== s); if (keep.length && keep[0].v >= ev[0].v - T_DBL) ev = [keep[0], ...ev.filter(e => e !== keep[0])]; }
+      if (q === (p + 1) % 4 && !h.some(x => suit(x) === s && rank(x) > rank(c))) { const low = of(s).filter(e => !pen(e.c)).sort((x, y) => rank(x.c) - rank(y.c)); if (low.length) { const r = choose(ev, low, T_DBL); if (r !== ev) return r; } }
+    }
+    // 4) أي ورقة من النقشة: ورقتين = الأعلى أول. كذا ورقة صغيرة = من الأعلى للأوطى. غير هيك = الأصغر لشريكك يقرا
+    const s0 = suit(ev[0].c), cs = of(s0).filter(e => !pen(e.c)), n = h.filter(x => suit(x) === s0).length;
+    if (H && CONV.suit && cs.length > 1) {
+      let order;
+      if (n === 2) order = cs.slice().sort((x, y) => rank(y.c) - rank(x.c));
+      else if (n >= 3 && h.filter(x => suit(x) === s0).every(x => rank(x) <= 9)) order = cs.slice().sort((x, y) => rank(y.c) - rank(x.c));
+      else order = cs.slice().sort((x, y) => rank(x.c) - rank(y.c));
+      return choose(ev, order, T_SUIT);
+    }
+    return ev;
+  }
+  const led = suit(t[0].c), w = trickWinner(t), follow = h.some(x => suit(x) === led);
+  // 5) تلبية الطلب: شريكنا فتح، منشيل بأعلى ورقة إذا الشيلة ما بتجيب عقوبة، لنرجّعله نقشته
+  if (H && CONV.req && follow && t[0].p === m && !f.t && t.every(x => !pen(x.c)) && !(f.d && led === 3) && !(f.k && led === 1 && !st.kk)) {
+    const after = [0, 1, 2, 3].filter(q => q !== p && !t.some(x => x.p === q));
+    const qOut = f.q && !st.played.includes(cid(led, 12)) && !h.includes(cid(led, 12)) && after.some(q => q !== m);
+    const danger = qOut || (after.some(q => q !== m && voidIn(know, q, led)) && penOut(st, p));
+    if (!danger) {
+      const top = ev.filter(e => suit(e.c) === led && rank(e.c) > rank(w.c) && !pen(e.c)).sort((x, y) => rank(y.c) - rank(x.c));
+      if (top.length) { const r = choose(ev, top, T_REQ); if (r !== ev) return r; }
+    }
+  }
+  // 6) قاطع ومافي شي خطر نهرّبه: منتخلص من الآسات والشياب بكير
+  if (CONV.disc && !follow) {
+    const near = ev.filter(e => e.v >= ev[0].v - T_DISC && !pen(e.c)).sort((x, y) => rank(y.c) - rank(x.c));
+    if (near.length && !pen(ev[0].c)) return [near[0], ...ev.filter(e => e !== near[0])];
   }
   return ev;
 }
+export const teamLead = (st, p, ev) => conventions(st, null, p, ev);

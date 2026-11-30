@@ -45,6 +45,7 @@ async function boot() {
 }
 
 /* ================= التنقل ================= */
+const NL = LESSONS.reduce((s, L) => s + L.ls.length, 0);
 const VIEWS = ['home', 'lb', 'play', 'friends', 'profile', 'learn'];
 const TITLE = { lb: 'المتصدرين', play: 'العب', friends: 'الأصدقاء', profile: 'ملفي', learn: 'تعلّم' };
 let curView = 'home', pendingJoin = null;
@@ -118,12 +119,12 @@ function renderHome() {
     <div class="hm-hero" style="--bg:url(t-${t.id}.jpg)">
       <div class="hm-fan">${[25, 11, 49, 35].map((c, i) => `<span style="--r:${(i - 1.5) * 14}deg;--d:${i * 70}ms">${cardHTML(c)}</span>`).join('')}</div>
       <button class="hm-play" ${on ? 'data-on2="quick"' : 'data-a="start"'}><b>العب</b><small>${on ? 'أونلاين' : 'ضد البوتات'} · ${mode.name}</small></button>
-      <div class="hm-split"><button data-a="setup"><span>🤖</span>بوتات</button><button data-on2="create"><span>🔒</span>غرفة خاصة</button><button data-on2="join"><span>#</span>بالكود</button></div>
+      <div class="hm-split"><button data-a="setup">${ic('bot')}بوتات</button><button data-on2="create">${ic('lock')}غرفة خاصة</button><button data-on2="join">${ic('hash')}بالكود</button></div>
     </div>
     ${res}${installCard()}
     <div class="hm-tiles">
-      <button class="hm-tile t1 ${dly ? 'done' : ''}" data-a="daily"><span class="ti">🎯</span><b>تحدي اليوم</b><small>${dly ? `نتيجتك ${fmt(dly.s)} · شوف الترتيب` : `${E.CNAME[Game.dailyCT(day)]} · +50 خبرة`}</small></button>
-      <button class="hm-tile t2" data-a="league"><span class="ti">🏆</span><b>دوري الشلّة</b><small>${!lg ? 'العب مع أصحابك' : lg.length < 2 ? 'ضيف أصحابك لتتنافسوا' : `إنت ${ORD[myRank] || '#' + (myRank + 1)} هالأسبوع`}</small>${champ ? `<em>👑 ${esc(champ.me ? 'إنت' : champ.name || champ.username)}</em>` : ''}</button>
+      <button class="hm-tile t1 ${dly ? 'done' : ''}" data-a="daily"><span class="ti">${ic('target')}</span><b>تحدي اليوم</b><small>${dly ? `نتيجتك ${fmt(dly.s)} · شوف الترتيب` : `${E.CNAME[Game.dailyCT(day)]} · +50 خبرة`}</small></button>
+      <button class="hm-tile t2" data-a="league"><span class="ti">${ic('trophy')}</span><b>دوري الشلّة</b><small>${!lg ? 'العب مع أصحابك' : lg.length < 2 ? 'ضيف أصحابك لتتنافسوا' : `إنت ${ORD[myRank] || '#' + (myRank + 1)} هالأسبوع`}</small>${champ ? `<em>${ic('crown')} ${esc(champ.me ? 'إنت' : champ.name || champ.username)}</em>` : ''}</button>
     </div>
     ${frs.length ? `<h2 class="sh">أصحابك هلق</h2><div class="hm-fr">${frs.slice(0, 8).map(p => `<button data-who="${p.uid}"><span class="avw">${avatarHTML(p.avatar, (p.name || p.username || 'أ')[0], /^[a-z]{1,8}$/.test(p.fr || '') ? 'fr-' + p.fr : '')}<i class="dot"></i>${WHERE[p.uid] ? '<em>عم يلعب</em>' : ''}</span><small>${esc(p.name || p.username)}</small></button>`).join('')}</div>` : ''}
     <div class="list">${item('book', 'تعلّم', nextLesson() ? 'الدرس الجاي: ' + esc(nextLesson()) : 'تمارين وتحدي المواقف', 'data-go="learn"')}</div>`;
@@ -155,7 +156,7 @@ async function install(k) {
 function daily() {
   const day = S.today();
   if (P().dly && P().dly.d === day) return dailySheet();
-  sheet(`<h2>🎯 تحدي اليوم</h2><p>كل الشلّة بتلعب <b>نفس التوزيعة</b> اليوم، تسماية <b>${E.CNAME[Game.dailyCT(day)]}</b> ضد 3 بوتات. نتيجتك بتنقارن مع أصحابك.</p>
+  sheet(`<h2 class="hic">${ic('target')} تحدي اليوم</h2><p>كل الشلّة بتلعب <b>نفس التوزيعة</b> اليوم، تسماية <b>${E.CNAME[Game.dailyCT(day)]}</b> ضد 3 بوتات. نتيجتك بتنقارن مع أصحابك.</p>
     <p class="note">عندك محاولة وحدة. أحسن نتيجة بتكسب.</p><button class="btn wide" data-dgo="1">يلا</button>`,
     { cls: 'compact', onClick: e => { if (!e.target.closest('[data-dgo]')) return; closeSheet(); if (Game.current()) Game.pause(); Game.startDaily(day); } });
 }
@@ -166,7 +167,7 @@ async function dailyDone(sc) {
 }
 async function dailySheet(fresh = false) {
   const day = S.today(), me = P().dly && P().dly.d === day ? P().dly.s : null;
-  const head = `<h2>🎯 تحدي اليوم</h2><div class="dres"><small>${E.CNAME[Game.dailyCT(day)]}</small><b>${me == null ? '—' : fmt(me)}</b>${fresh ? '<span class="xpg">+50 خبرة</span>' : ''}</div>`;
+  const head = `<h2 class="hic">${ic('target')} تحدي اليوم</h2><div class="dres"><small>${E.CNAME[Game.dailyCT(day)]}</small><b>${me == null ? '—' : fmt(me)}</b>${fresh ? '<span class="xpg">+50 خبرة</span>' : ''}</div>`;
   if (!C.social()) return sheet(head + '<p class="note">اعمل حساب لتشوف ترتيبك مع أصحابك.</p>', { cls: 'compact' });
   sheet(head + '<p class="note" style="text-align:center">عم نجيب الترتيب…</p>', { cls: 'compact' });
   let B = []; try { B = await C.dailyBoard(day); } catch (e) { }
@@ -180,12 +181,12 @@ async function dailySheet(fresh = false) {
 
 /* ---------- دوري الشلّة ---------- */
 function league() {
-  if (!C.social() || !P().username) return sheet(`<h2>🏆 دوري الشلّة</h2><p class="note">الدوري بينك وبين أصحابك: كل أسبوع اللي بيجمع خبرة أكتر بيصير بطل الأسبوع. اعمل حساب وضيف أصحابك.</p>`, { cls: 'compact' });
+  if (!C.social() || !P().username) return sheet(`<h2 class="hic">${ic('trophy')} دوري الشلّة</h2><p class="note">الدوري بينك وبين أصحابك: كل أسبوع اللي بيجمع خبرة أكتر بيصير بطل الأسبوع. اعمل حساب وضيف أصحابك.</p>`, { cls: 'compact' });
   const L = leagueList(), ch = lastChamp(), end = new Date(S.weekId() + 'T00:00:00'); end.setDate(end.getDate() + 7);
   const days = Math.max(0, Math.ceil((end - Date.now()) / 864e5));
-  sheet(`<h2>🏆 دوري الشلّة</h2><p class="note">مين بيجمع خبرة أكتر هالأسبوع؟ باقي ${days} ${days === 1 ? 'يوم' : 'أيام'}.</p>
-    ${ch ? `<div class="champ">👑 بطل الأسبوع الماضي: <b>${esc(ch.me ? 'إنت' : ch.name || ch.username)}</b> · ${ch.l.toLocaleString('en')} خبرة</div>` : ''}
-    <div class="list lgl">${L.map((x, i) => `<div class="pr ${x.me ? 'meh' : ''}" ${x.me ? '' : `data-who="${x.uid}"`}><span class="rk">${i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1}</span><span class="avw">${avatarHTML(x.avatar, (x.name || x.username || 'أ')[0], /^[a-z]{1,8}$/.test(x.fr || '') ? 'fr-' + x.fr : '')}</span><span class="tx"><b>${esc(x.me ? 'إنت' : x.name || x.username)}</b></span><span class="pts">${(x.wxp || 0).toLocaleString('en')}</span></div>`).join('')}</div>
+  sheet(`<h2 class="hic">${ic('trophy')} دوري الشلّة</h2><p class="note">مين بيجمع خبرة أكتر هالأسبوع؟ باقي ${days} ${days === 1 ? 'يوم' : 'أيام'}.</p>
+    ${ch ? `<div class="champ">${ic('crown')} بطل الأسبوع الماضي: <b>${esc(ch.me ? 'إنت' : ch.name || ch.username)}</b> · ${ch.l.toLocaleString('en')} خبرة</div>` : ''}
+    <div class="list lgl">${L.map((x, i) => `<div class="pr ${x.me ? 'meh' : ''}" ${x.me ? '' : `data-who="${x.uid}"`}><span class="rk ${i < 3 ? 'md m' + (i + 1) : ''}">${i + 1}</span><span class="avw">${avatarHTML(x.avatar, (x.name || x.username || 'أ')[0], /^[a-z]{1,8}$/.test(x.fr || '') ? 'fr-' + x.fr : '')}</span><span class="tx"><b>${esc(x.me ? 'إنت' : x.name || x.username)}</b></span><span class="pts">${(x.wxp || 0).toLocaleString('en')}</span></div>`).join('')}</div>
     ${L.length < 2 ? '<p class="note">ضيف أصحابك من صفحة الأصدقاء لتبلّشوا الدوري.</p>' : ''}`, { cls: 'compact' });
 }
 
@@ -280,7 +281,7 @@ async function onlineGo(f) {
 }
 function createSheet() {
   let mode = P().cfg.mode, pub = false, spd = 'normal';
-  const draw = () => `<h2>غرفة جديدة</h2><div class="seg"><button data-pv="0" aria-pressed="${!pub}">خاصة 🔒</button><button data-pv="1" aria-pressed="${pub}">عامة 🌐</button></div>
+  const draw = () => `<h2>غرفة جديدة</h2><div class="seg"><button data-pv="0" aria-pressed="${!pub}">${ic('lock')} خاصة</button><button data-pv="1" aria-pressed="${pub}">${ic('users')} عامة</button></div>
     <p class="note">${pub ? 'بتطلع بقائمة الغرف العامة وأي حدا بيقدر يقعد.' : 'بس اللي معه الكود أو اللي بتعزمه.'}</p>
     <h3 class="sh2">نوع اللعبة</h3><div class="mgrid">${MODES.map(m => `<button class="mg" data-cm="${m.id}" aria-pressed="${mode === m.id}"><i class="${m.su === '♥' || m.su === '♦' ? 'r' : ''}">${m.su}</i><b>${m.name}</b><span>${m.team ? 'إنت وشريكك' : 'كل واحد لحاله'}</span></button>`).join('')}</div>
     <h3 class="sh2">سرعة اللعب</h3><div class="seg">${Object.entries(Online.speeds).map(([k, t]) => `<button data-rs="${k}" aria-pressed="${spd === k}">${t}<small>${{ fast: 8, normal: 15, slow: 30 }[k]} ثانية</small></button>`).join('')}</div>
@@ -343,8 +344,8 @@ function renderLearn() {
   if (learnTab === 'lessons') return renderLessons();
   if (learnTab === 'drills') return renderDrills();
   $('#v-learn').innerHTML = `
-    <div class="card2"><b>مسارك</b><div class="xp"><i style="width:${Math.round(done / 16 * 100)}%"></i></div><span class="note">خلصت ${done} من 16 درس · حلّيت ${solved} من ${DRILLS.length} تمارين</span></div>
-    <div class="list">${item('book', 'الدروس', '4 مراحل من القواعد للاحتراف', 'data-l="lessons"', `<span class="pg">${done}/16</span>`)}${item('cards', 'تمارين المواقف', 'اختار الورقة الصح بموقف حقيقي', 'data-l="drills"', `<span class="pg">${solved}/${DRILLS.length}</span>`)}${item('bulb', 'العب مع المدرب <span class="tag2">للمبتدئين</span>', 'تلميحات وشرح لكل حركة، ومراجعة بعد كل تسماية', 'data-l="coach"')}</div>
+    <div class="card2"><b>مسارك</b><div class="xp"><i style="width:${Math.round(done / NL * 100)}%"></i></div><span class="note">خلصت ${done} من ${NL} درس · حلّيت ${solved} من ${DRILLS.length} تمارين</span></div>
+    <div class="list">${item('book', 'الدروس', `${LESSONS.length} مراحل من القواعد للغة الشراكة`, 'data-l="lessons"', `<span class="pg">${done}/${NL}</span>`)}${item('cards', 'تمارين المواقف', 'اختار الورقة الصح بموقف حقيقي', 'data-l="drills"', `<span class="pg">${solved}/${DRILLS.length}</span>`)}${item('bulb', 'العب مع المدرب <span class="tag2">للمبتدئين</span>', 'تلميحات وشرح لكل حركة، ومراجعة بعد كل تسماية', 'data-l="coach"')}</div>
     <div class="card2" id="daily"><div class="sec" style="margin:0"><b>تحدي اليوم</b><span class="link">${dd ? '✓ خلصته' : '+50 خبرة'}</span></div>${drillHTML(di, true)}</div>`;
 }
 function renderLessons() {
@@ -421,7 +422,7 @@ function renderFriends() {
     ${!st ? '<p class="note">عم نحمّل…</p>' : `
     ${st.inc.length ? `<h2 class="sh">طلبات صداقة <span class="badge2">${st.inc.length}</span></h2><div class="list">${st.inc.map(r => personRow(r.uid, `<button class="btn sm2" data-fr="accept" data-u="${r.uid}">قبول</button><button class="ib xs" data-fr="decline" data-u="${r.uid}" aria-label="رفض">${ic('x')}</button>`)).join('')}</div>` : ''}
     <h2 class="sh">أصدقائي <span class="note">${st.fr.length ? `${st.fr.filter(f => online(PROF.get(f.uid))).length} متصلين` : ''}</span></h2>
-    ${st.fr.length ? `<div class="list">${st.fr.slice().sort((x, y) => (!!WHERE[y.uid] - !!WHERE[x.uid]) || (PROF.get(y.uid)?.seen || 0) - (PROF.get(x.uid)?.seen || 0)).map(f => WHERE[f.uid] ? personRow(f.uid, `<button class="btn sm2" data-jw="${esc(WHERE[f.uid].rid)}">ادخل</button><button class="btn ghost sm2" data-ww="${esc(WHERE[f.uid].rid)}">تفرّج</button>`, '<span class="on-t">عم يلعب هلق 🃏</span>') : personRow(f.uid, ic('chev', 'go'), seenText(PROF.get(f.uid)))).join('')}</div>`
+    ${st.fr.length ? `<div class="list">${st.fr.slice().sort((x, y) => (!!WHERE[y.uid] - !!WHERE[x.uid]) || (PROF.get(y.uid)?.seen || 0) - (PROF.get(x.uid)?.seen || 0)).map(f => WHERE[f.uid] ? personRow(f.uid, `<button class="btn sm2" data-jw="${esc(WHERE[f.uid].rid)}">ادخل</button><button class="btn ghost sm2" data-ww="${esc(WHERE[f.uid].rid)}">تفرّج</button>`, `<span class="on-t">${ic('cards', 'xs')} عم يلعب هلق</span>`) : personRow(f.uid, ic('chev', 'go'), seenText(PROF.get(f.uid)))).join('')}</div>`
       : empty('users', 'لسا ما عندك أصدقاء', 'ابحث عن أصحابك باسم المستخدم فوق، وابعتلهم طلب. واسمك إنت: <b class="ltr-in">@' + esc(P().username) + '</b>')}
     ${st.out.length ? `<h2 class="sh">طلبات بعتها</h2><div class="list">${st.out.map(r => personRow(r.uid, `<button class="btn ghost sm2" data-fr="cancel" data-u="${r.uid}">إلغاء</button>`, 'ناطرين ردّه')).join('')}</div>` : ''}`}`;
 }
@@ -509,7 +510,7 @@ function renderProfile() {
   $('#v-profile').innerHTML = `
     <div class="cd phead">${avatarHTML(P().avatar, (P().name || 'أ')[0], 'lg')}<div class="mt"><b class="nm">${meName()} ${P().flag ? flagHTML(P().flag) : ''}</b>${P().username ? `<span class="un">@${esc(P().username)}</span>` : '<span class="un muted">بدون اسم مستخدم</span>'}${xpBar()}</div><button class="ib" data-a="edit" aria-label="تعديل الملف"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg></button></div>
     <div class="stats"><div><b>${s.games}</b><span>لعبة</span></div><div><b>${s.wins}</b><span>فوز</span></div><div><b>${wr}</b><span>نسبة الفوز</span></div><div><b>${s.claims}</b><span>فرش</span></div><div><b>${s.trixFirst}</b><span>أول بالتركس</span></div><div><b>${P().xp}</b><span>خبرة</span></div></div>
-    <button class="btn ghost wide" data-a="stats">📊 إحصائياتي بالتفصيل</button>
+    <button class="btn ghost wide" data-a="stats">${ic('chart')} إحصائياتي بالتفصيل</button>
     <h2 class="sh">أونلاين</h2>
     <div class="stats"><div><b>${P().ostats?.g || 0}</b><span>لعبة</span></div><div><b>${P().ostats?.w || 0}</b><span>فوز</span></div><div><b>${P().best ? '#' + P().best : '—'}</b><span>أحسن مركز</span></div></div>
     <h2 class="sh">ألقابي <span class="note">${T.filter(t => t.tier).length} من ${T.length}</span></h2>

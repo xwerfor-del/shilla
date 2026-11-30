@@ -9,7 +9,7 @@ import { think } from './think.js?v=7';
 import { showPick, hidePick, chooserHTML, doubleHTML, wasLong } from './pick.js?v=7';
 import { PERSONAS, BOT_IDS, MODES, TABLES, REACTIONS, EMOJIS, STICKERS } from './data.js?v=7';
 import { stickerAt, stickerThumb } from './stickers.js?v=7';
-import { sfx, buzz, cardHTML, flyFrom, flyTo, rectOf, ambient, confetti, countUp, fxCfg, K, boardHTML, layoutBoard, banner, audioOut } from './fx.js?v=7';
+import { sfx, buzz, cardHTML, flyFrom, flyTo, rectOf, ambient, confetti, countUp, fxCfg, K, boardHTML, layoutBoard, banner, audioOut, trickMoment } from './fx.js?v=7';
 import { $, $$, esc, fmt, sheet, closeSheet, toast, avatarHTML, histHTML, phrasesHTML } from './ui.js?v=7';
 
 let R = null;                 // الجلسة الحالية بالغرفة
@@ -65,7 +65,7 @@ export async function joinRoom(code, { quiet = false } = {}) {
     if (r.ok) { await enter(rid, s); return true; }
   }
   if (quiet) return false;
-  toast((meta.st === 'wait' ? 'الغرفة مليانة' : 'اللعبة بلشت') + ' · دخلت تتفرّج 👁');
+  toast((meta.st === 'wait' ? 'الغرفة مليانة' : 'اللعبة بلشت') + ' · دخلت تتفرّج');
   await enter(rid, 0, true); return true;
 }
 // تتفرّج بس: بتشوف الطاولة بدون ورق حدا
@@ -228,11 +228,11 @@ function renderHud() {
   const pub = R.pub, m = MODES.find(x => x.id === R.meta?.mode) || MODES[0];
   if (!pub || R.meta?.st === 'wait') {
     $('#gtitle').textContent = m.name;
-    $('#gsub').textContent = (R.meta?.pub ? 'غرفة عامة' : 'غرفة خاصة') + ' · ' + SPD_N[R.meta?.spd || 'normal'] + (R.watchers ? ` · 👁 ${R.watchers}` : '');
+    $('#gsub').textContent = (R.meta?.pub ? 'غرفة عامة' : 'غرفة خاصة') + ' · ' + SPD_N[R.meta?.spd || 'normal'] + (R.watchers ? ` · ${R.watchers} عم يتفرّجوا` : '');
     $('#gscorebtn').innerHTML = `<span class="tm"><small>الكود</small><b class="code">${esc(R.meta?.code || '')}</b></span>`;
     return;
   }
-  const own = (pub.kingdom === R.seat && !R.spec ? 'مملكتك' : 'مملكة ' + sName(pub.kingdom)) + (R.watchers ? ` · 👁 ${R.watchers}` : '');
+  const own = (pub.kingdom === R.seat && !R.spec ? 'مملكتك' : 'مملكة ' + sName(pub.kingdom)) + (R.watchers ? ` · ${R.watchers} عم يتفرّجوا` : '');
   $('#gtitle').innerHTML = pub.ct && pub.phase !== 'choose' ? `<i class="ci ${pub.ct}">${CICON[pub.ct]}</i>${E.CNAME[pub.ct]}` : esc(own);
   $('#gsub').textContent = pub.ct && pub.phase !== 'choose' ? own : pub.kingdom === R.seat && !R.spec ? 'اختار التسماية' : 'عم يختار التسماية…';
   const t = totals();
@@ -321,7 +321,7 @@ function renderBar() {
     bar.insertAdjacentHTML('beforeend', `<button class="btn ghost obtn sm2" data-on="invite">ادعُ أصدقاء</button>`);
     return;
   }
-  if (R.spec) { bar.insertAdjacentHTML('beforeend', `<button class="btn ghost obtn sm2" data-on="leave">طلاع</button>`); return setStatus('عم تتفرّج 👁'); }
+  if (R.spec) { bar.insertAdjacentHTML('beforeend', `<button class="btn ghost obtn sm2" data-on="leave">طلاع</button>`); return setStatus('عم تتفرّج'); }
   if (!p) return setStatus('');
   const awayS = Object.keys(p.away || {}).map(Number);
   const waitingAway = awayS.find(s => (p.phase === 'play' && p.turn === s) || (p.phase === 'choose' && p.kingdom === s) || (p.phase === 'double' && p.pend && p.pend[s]));
@@ -393,6 +393,7 @@ async function animate(prev, p) {
     if (!R) return;
     $('#gtrick').innerHTML = '';
     popup(vp(W), ev.lost); for (const [d, b] of ev.bon || []) setTimeout(() => popup(vp(d), b), 350);
+    trickMoment(ev.trick, W, p.ct, p.dbl, vp, p.team, R.spec ? null : R.seat);
     if (ev.lost <= -25 && W === R.seat) { buzz(35); sfx('bad'); }
     renderHud(); for (let q = 0; q < 4; q++) updateSeat(q);
     return;
@@ -734,14 +735,14 @@ function hostChooseWait() {
   if (isBot(o)) {
     m.dl = 0; publish();
     const avail = E.CONTRACTS[m.variant].filter(c => !m.used[o].includes(c)), t = H().tok;
-    think('contract', { hand: m.hands[o], avail, owner: o, team: m.team, opts: { samples: 18 } }).then(({ ct }) => { if (H() && H().tok === t) hLater(() => hostChoose(o, ct), botDelay() + 500); });
+    think('contract', { hand: m.hands[o], avail, owner: o, team: m.team, opts: { samples: 40 } }).then(({ ct }) => { if (H() && H().tok === t) hLater(() => hostChoose(o, ct), botDelay() + 500); });
     return;
   }
   m.dl = Date.now() + CHOOSE_MS; publish();
   hLater(() => { // ما اختار؟ البوت بيختار عنه
     if (m.away[o] != null) return hostChooseWait();
     const avail = E.CONTRACTS[m.variant].filter(c => !m.used[o].includes(c));
-    think('contract', { hand: m.hands[o], avail, owner: o, team: m.team, opts: { samples: 12 } }).then(({ ct }) => M() === m && m.phase === 'choose' && hostChoose(o, ct));
+    think('contract', { hand: m.hands[o], avail, owner: o, team: m.team, opts: { samples: 30 } }).then(({ ct }) => M() === m && m.phase === 'choose' && hostChoose(o, ct));
   }, CHOOSE_MS + 500);
 }
 async function hostChoose(s, ct) {
@@ -753,7 +754,7 @@ async function hostChoose(s, ct) {
     const tok = H().tok;
     for (let q = 0; q < 4; q++) {
       const mine = E.doubleCards(ct).filter(c => m.st.hands[q].includes(c)); if (!mine.length) continue;
-      if (isBot(q)) { const res = await think('double', { st: m.st, p: q, cards: mine, opts: { samples: 16, bias: PERSONAS[m.seats[q].b]?.bias || 0 } }); if (!H() || H().tok !== tok) return; for (const r of res) if (r.yes) m.st.dbl[r.c] = q; }
+      if (isBot(q)) { const res = await think('double', { st: m.st, p: q, cards: mine, opts: { samples: 40, bias: PERSONAS[m.seats[q].b]?.bias || 0 } }); if (!H() || H().tok !== tok) return; for (const r of res) if (r.yes) m.st.dbl[r.c] = q; }
       else m.pend[q] = true;
     }
   }
@@ -786,14 +787,14 @@ function hostStep() {
   m.dl = Date.now() + turnMs(); publish();
   hLater(() => botMove(p, 40).then(c => { if (M() === m && m.st === st && st.turn === p) hostPlay(p, c); }), turnMs() + 300); // خلص وقته: النظام بيلعب عنه
 }
-async function botMove(p, budget = 75) {
+async function botMove(p, budget = 160) {
   const m = M(), st = m.st, L = E.legal(st, p); if (!L.length) return null; if (L.length === 1) return L[0];
-  let ev = await think('pimc', { st, know: m.know, p, opts: { budget, minS: 8 } });
+  let ev = await think('pimc', { st, know: m.know, p, opts: { budget, minS: budget > 100 ? 16 : 8 } });
   if (m.team && st.ct !== 'trix' && st.trick.length) {
     const w = E.trickWinner(st.trick), mate = (p + 2) % 4, risky = w.p === mate || !st.trick.some(x => x.p === mate);
     if (risky) { const safe = ev.filter(e => !E.penParts(st, e.c).pen); if (safe.length && safe.length < ev.length) ev = safe; }
   }
-  if (m.team) { st.team = true; ev = A.teamLead(st, p, ev); if (!st.trick.length) return ev[0].c; }
+  if (m.team) { st.team = true; const e0 = ev[0]; ev = A.conventions(st, m.know, p, ev, !!(m.seats[(p + 2) % 4] && m.seats[(p + 2) % 4].u && !m.seats[(p + 2) % 4].b)); if (ev[0] !== e0 || !st.trick.length) return ev[0].c; }
   const best = ev[0].v, near = ev.filter(e => e.v >= best - 1.5).map(e => e.c), style = m.seats[p].b ? PERSONAS[m.seats[p].b]?.style : null;
   if (near.length > 1 && style === 'high') return near.sort((a, b) => E.rank(b) - E.rank(a))[0];
   if (near.length > 1 && style === 'low') return near.sort((a, b) => E.rank(a) - E.rank(b))[0];

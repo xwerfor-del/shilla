@@ -4,7 +4,7 @@ import * as A from './ai.js?v=7';
 import { PERSONAS, BOT_IDS, TABLES, MODES, REACTIONS, EMOJIS, STICKERS } from './data.js?v=7';
 import { stickerAt, stickerThumb } from './stickers.js?v=7';
 import * as S from './store.js?v=7';
-import { fxCfg, sfx, buzz, cardHTML, backHTML, flyFrom, flyTo, ghost, rectOf, wait, K, reduced, confetti, countUp, ambient, banner, audioOut } from './fx.js?v=7';
+import { fxCfg, sfx, buzz, cardHTML, backHTML, flyFrom, flyTo, ghost, rectOf, wait, K, reduced, confetti, countUp, ambient, banner, audioOut, trickMoment } from './fx.js?v=7';
 import { boardHTML, layoutBoard } from './fx.js?v=7';
 import { $, $$, esc, fmt, sheet, closeSheet, toast, avatarHTML, histHTML, phrasesHTML } from './ui.js?v=7';
 import { think } from './think.js?v=7';
@@ -256,7 +256,7 @@ async function dealAnim() {
 function botChoose() {
   const p = owner(), t = G.tok; setTurn(p); setStatus(pName(p) + ' عم يختار التسماية…');
   const avail = E.CONTRACTS[G.variant].filter(c => !G.used[p].includes(c)), t0 = performance.now();
-  think('contract', { hand: G.hands[p], avail, owner: p, team: G.team, opts: { samples: 18 } }).then(({ ct }) => {
+  think('contract', { hand: G.hands[p], avail, owner: p, team: G.team, opts: { samples: 40 } }).then(({ ct }) => {
     if (!G || G.tok !== t) return;
     later(() => { say(p, E.CNAME[ct] + '!'); startContract(ct); }, Math.max(0, botDelay() + 300 - (performance.now() - t0)));
   });
@@ -265,7 +265,7 @@ const CDESC = { king: 'الشايب ♥ عليه ‎-75', queens: 'كل بنت �
 async function showChooser() {
   const all = E.CONTRACTS[G.variant], avail = all.filter(c => !G.used[0].includes(c)), t = G.tok;
   let rec = null;
-  if (G.coach && avail.length > 1) { rec = (await think('contract', { hand: G.hands[0], avail, owner: 0, team: G.team, opts: { samples: 20 } })).ranked; if (!G || G.tok !== t) return; }
+  if (G.coach && avail.length > 1) { rec = (await think('contract', { hand: G.hands[0], avail, owner: 0, team: G.team, opts: { samples: 60 } })).ranked; if (!G || G.tok !== t) return; }
   showPick(chooserHTML({ title: 'اختار التسماية', all, used: G.used[0], CNAME: E.CNAME, CICON, CDESC, rec: rec && rec[0].ct, why: G.coach ? ct => A.contractWhy(G.hands[0], ct) : null }), e => {
     const b = e.target.closest('[data-ct]'); if (!b || b.disabled || wasLong(b)) return; const ct = b.dataset.ct;
     if (rec) { const best = rec[0], me = rec.find(r => r.ct === ct), d = best.v - me.v; decide(d <= 8 ? 'great' : d <= 25 ? 'ok' : 'bad', 'اخترت ' + E.CNAME[ct], A.contractWhy(G.hands[0], ct), d <= 8 ? '' : 'الأنسب: ' + E.CNAME[best.ct]); }
@@ -288,7 +288,7 @@ async function startContract(ct) {
   if (E.canDouble(ct)) {
     for (let q = 1; q <= 3; q++) {
       const mine = E.doubleCards(ct).filter(c => G.st.hands[q].includes(c)); if (!mine.length) continue;
-      const res = await think('double', { st: G.st, p: q, cards: mine, opts: { samples: 16, bias: persona(q)?.bias || 0 } });
+      const res = await think('double', { st: G.st, p: q, cards: mine, opts: { samples: 40, bias: persona(q)?.bias || 0 } });
       if (!G || G.tok !== t) return;
       let any = false; for (const r of res) if (r.yes) { G.st.dbl[r.c] = q; any = true; }
       if (any) later(() => sayPh(q, 'double'), 300);
@@ -300,7 +300,7 @@ async function startContract(ct) {
 }
 async function showDouble() {
   const ct = G.st.ct, mine = E.doubleCards(ct).filter(c => G.st.hands[0].includes(c)), pk = {}, t = G.tok;
-  let adv = null; if (G.coach) { adv = await think('double', { st: G.st, p: 0, cards: mine, opts: { samples: 24 } }); if (!G || G.tok !== t) return; }
+  let adv = null; if (G.coach) { adv = await think('double', { st: G.st, p: 0, cards: mine, opts: { samples: 60 } }); if (!G || G.tok !== t) return; }
   const tip = adv ? 'المدرب: ' + adv.map(a => (a.yes ? 'دبّل ' : 'لا تدبّل ') + E.RL(E.rank(a.c)) + E.SU[E.suit(a.c)]).join(' · ') : '';
   const draw = () => showPick(doubleHTML(mine, pk, tip), e => {
     const b = e.target.closest('[data-dc]'); if (b) { const c = +b.dataset.dc; pk[c] = !pk[c]; sfx('pop'); buzz(8); draw(); return; }
@@ -353,14 +353,14 @@ function checkClaim() {
 }
 async function botMove(p) {
   const st = G.st, L = E.legal(st, p); if (!L.length) return null; if (L.length === 1) return L[0];
-  let ev = await think('pimc', { st, know: G.know, p, opts: { budget: 75, minS: 8 } });
+  let ev = await think('pimc', { st, know: G.know, p, opts: { budget: 160, minS: 16 } });
   // بالشراكة: ما منهرّب عقوبة إذا شريكنا عم ياكل اللطشة، أو لسا ما لعب وممكن ياكلها
   if (G.team && st.ct !== 'trix' && st.trick.length) {
     const w = st.trick.reduce((a, x) => (E.suit(x.c) === E.suit(st.trick[0].c) && E.rank(x.c) > E.rank(a.c) ? x : a), st.trick[0]);
     const mate = (p + 2) % 4, risky = w.p === mate || !st.trick.some(x => x.p === mate);
     if (risky) { const safe = ev.filter(e => !E.penParts(st, e.c).pen); if (safe.length && safe.length < ev.length) ev = safe; }
   }
-  if (G.team) { st.team = true; ev = A.teamLead(st, p, ev); if (!st.trick.length) return ev[0].c; }
+  if (G.team) { st.team = true; const e0 = ev[0]; ev = A.conventions(st, G.know, p, ev, (p + 2) % 4 === 0); if (ev[0] !== e0 || !st.trick.length) return ev[0].c; }
   const best = ev[0].v, near = ev.filter(e => e.v >= best - 1.5).map(e => e.c), style = persona(p)?.style;
   if (near.length > 1 && style === 'high') return near.sort((a, b) => E.rank(b) - E.rank(a))[0];
   if (near.length > 1 && style === 'low') return near.sort((a, b) => E.rank(a) - E.rank(b))[0];
@@ -413,6 +413,7 @@ async function sweep(ev) {
   $('#gtrick').innerHTML = '';
   const st = G.st;
   popup(W, ev.lost); for (const [d, b] of ev.bonuses) { later(() => popup(d, b), 350); if (d === 0) S.P.stats.dblWin++; }
+  trickMoment(ev.trick, W, st.ct, st.dbl, p => p, G.team, 0);
   const penCards = ev.trick.filter(x => E.penParts(st, x.c).pen || (st.ct !== 'ltoosh' && x.c === E.KH && E.flags(st.ct).k));
   if (penCards.length && ev.lost <= -25) {
     if (W) sayPh(W, 'tookBig');

@@ -1,6 +1,6 @@
 // الشلّة — عامل الخدمة: يجعل اللعب ضد البوتات يعمل بلا إنترنت
-const V = 'alshilla-v3';
-const CORE = ['./', 'index.html', 'app.css?v=3', 'app.js?v=3', 'engine.js?v=3', 'ai.js?v=3', 'game.js?v=3', 'store.js?v=3', 'cloud.js?v=3', 'data.js?v=3', 'fx.js?v=3', 'ui.js?v=3', 'think.js?v=3', 'bot-worker.js?v=3', 'firebase-config.js?v=3', 'manifest.webmanifest', 'icon-192.png',
+const V = 'alshilla-v4';
+const CORE = ['./', 'index.html', 'app.css?v=4', 'app.js?v=4', 'engine.js?v=4', 'ai.js?v=4', 'game.js?v=4', 'store.js?v=4', 'cloud.js?v=4', 'data.js?v=4', 'fx.js?v=4', 'ui.js?v=4', 'think.js?v=4', 'bot-worker.js?v=4', 'firebase-config.js?v=4', 'manifest.webmanifest', 'icon-192.png',
   ...['sand', 'emerald', 'sapphire', 'amber', 'garnet', 'amethyst', 'ivory', 'onyx'].map(t => `t-${t}.jpg`),
   ...['nizar', 'baeis', 'anas', 'majd', 'abuakar', 'habash', 'abuudai'].map(a => `a-${a}.jpg`)];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });

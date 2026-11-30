@@ -1,11 +1,11 @@
 // الشلّة — الصفحات والحساب والتشغيل
-import * as E from './engine.js?v=3';
-import * as S from './store.js?v=3';
-import * as C from './cloud.js?v=3';
-import * as Game from './game.js?v=3';
-import { TABLES, MODES, LESSONS, DRILLS, FLAGS, flagHTML, xpFor, MAX_LV, BANNED, TIERS } from './data.js?v=3';
-import { fxCfg, sfx, buzz, unlockAudio, cardHTML } from './fx.js?v=3';
-import { $, $$, esc, fmt, sheet, closeSheet, sheetOpen, toast, avatarHTML, ic } from './ui.js?v=3';
+import * as E from './engine.js?v=4';
+import * as S from './store.js?v=4';
+import * as C from './cloud.js?v=4';
+import * as Game from './game.js?v=4';
+import { TABLES, MODES, LESSONS, DRILLS, FLAGS, flagHTML, xpFor, MAX_LV, BANNED, TIERS, TITLE_DEFS } from './data.js?v=4';
+import { fxCfg, sfx, buzz, unlockAudio, cardHTML } from './fx.js?v=4';
+import { $, $$, esc, fmt, sheet, closeSheet, sheetOpen, toast, avatarHTML, ic } from './ui.js?v=4';
 
 const P = () => S.P;
 let cloudState = 'loading'; // loading | on | off
@@ -18,7 +18,7 @@ S.onNotify((kind, v) => {
   if (kind === 'title') { toast(`<b>${v.d.name}</b> صار ${TIERS[v.t - 1]}`); sfx('chime'); }
 });
 S.onChange(() => updBell());
-Game.setHooks({ onExit: () => { location.hash = '#play'; route(); }, onDone: () => { location.hash = '#play'; route(); }, onRules: showRules });
+Game.setHooks({ onExit: () => { location.hash = '#play'; route(); }, onDone: k => { if (k !== 'learn') location.hash = '#play'; route(); }, onRules: showRules });
 
 function updBell() { const n = S.unread(); const el = $('#bellN'); el.hidden = !n; el.textContent = n > 9 ? '9+' : n; }
 
@@ -35,7 +35,7 @@ async function boot() {
   } catch (e) { }
   const ok = await C.init();
   cloudState = ok ? 'on' : 'off';
-  if (ok) { await S.syncFromCloud(); applyCfg(); updBell(); rerender(); C.onUser(async () => { await S.syncFromCloud(); rerender(); }); }
+  if (ok) { await S.syncFromCloud(); applyCfg(); updBell(); rerender(); startSocial(); C.onUser(async () => { await S.syncFromCloud(); startSocial(); rerender(); }); }
   else rerender();
 }
 
@@ -74,7 +74,7 @@ function empty(icon, title, text, cta = '') { return `<div class="empty"><span c
 /* ================= الرئيسية ================= */
 function resumeInfo() {
   const live = Game.current(), snap = !live && Game.hasSnapshot() ? Game.snapshotInfo() : null;
-  return live && live.phase !== 'over' ? { mode: MODES.find(m => m.id === live.mode), deal: live.dealNo, total: live.total, coach: live.coach } : snap;
+  return live && live.phase !== 'over' ? { mode: MODES.find(m => m.id === live.mode), coach: live.coach, own: Game.kingdomName() } : snap;
 }
 function nextLesson() { for (let i = 0; i < LESSONS.length; i++) for (let j = 0; j < LESSONS[i].ls.length; j++) if (!P().done[i + '-' + j]) return LESSONS[i].ls[j][0]; return null; }
 function renderHome() {
@@ -82,9 +82,9 @@ function renderHome() {
   const h = new Date().getHours(), greet = h < 12 ? 'صباح الخير' : h < 18 ? 'أهلاً' : 'مساء الخير';
   $('#v-home').innerHTML = `
     <div class="cd me">${avatarHTML(P().avatar, (P().name || 'أ')[0], 'md')}<div class="mt"><b>${greet} ${meName()} ${P().flag ? flagHTML(P().flag) : ''}</b>${xpBar()}</div></div>
-    ${r && r.mode ? `<div class="cd resume">${item('play', 'كمّل لعبتك', `${r.mode.name}${r.coach ? ' مع المدرب' : ''} · الجولة ${r.deal} من ${r.total}`, 'data-a="resume"', '<span class="pill-btn">كمّل</span>', 'flat')}</div>` : ''}
+    ${r && r.mode ? `<div class="cd resume">${item('play', 'كمّل لعبتك', `${r.mode.name}${r.coach ? ' مع المدرب' : ''}${r.own ? ' · ' + esc(r.own) : ''}`, 'data-a="resume"', '<span class="pill-btn">كمّل</span>', 'flat')}</div>` : ''}
     <div class="list">
-      ${item('star', 'تحدي اليوم', dd ? 'أنجزته اليوم ✓ · ارجع بكرا' : 'موقف واحد، اختار الورقة الصح · +50 خبرة', 'data-go="daily"', ic('chev', 'go'), dd ? 'done' : 'hot')}
+      ${item('star', 'تحدي اليوم', dd ? 'خلصته اليوم ✓ · ارجع بكرا' : 'موقف واحد، اختار الورقة الصح · +50 خبرة', 'data-go="daily"', ic('chev', 'go'), dd ? 'done' : 'hot')}
       ${item('book', 'تعلّم', nl ? 'الدرس الجاي: ' + esc(nl) : 'خلصت كل الدروس · جرّب التمارين', 'data-go="learn"')}
     </div>`;
 }
@@ -104,7 +104,7 @@ function renderPlay() {
       <div class="bt"><span class="tag3">${ic('bot')} ضد البوتات</span><b>${m.name}</b><span>طاولة ${t.name}</span></div>
       <div class="bb"><button class="btn" data-a="start">${ic('play')} ابدأ</button><button class="btn glass" data-a="setup">تغيير</button></div>
     </div>
-    ${r && r.mode ? `<div class="cd resume">${item('play', 'كمّل لعبتك', `${r.mode.name} · الجولة ${r.deal} من ${r.total}`, 'data-a="resume"', '<span class="pill-btn">كمّل</span>', 'flat')}</div>` : ''}
+    ${r && r.mode ? `<div class="cd resume">${item('play', 'كمّل لعبتك', `${r.mode.name}${r.own ? ' · ' + esc(r.own) : ''}`, 'data-a="resume"', '<span class="pill-btn">كمّل</span>', 'flat')}</div>` : ''}
     <h2 class="sh">أونلاين</h2>
     <div class="list off">
       ${item('bolt', 'لعب سريع', 'ادخل مع لاعبين حقيقيين', 'disabled', soon)}
@@ -131,14 +131,6 @@ function pickTable(tb) {
   P().cfg.table = T.id; S.save(); buzz(5); $$('[data-table]').forEach(b => b.setAttribute('aria-pressed', b.dataset.table === T.id));
 }
 
-/* ================= الأصدقاء ================= */
-function renderFriends() {
-  const u = C.user(), needAcc = !u || u.anon, needUn = !P().username;
-  const cta = needAcc ? `<button class="btn" data-acc="register">اعمل حساب</button>` : needUn ? `<button class="btn" data-a="edit">اختار اسم مستخدم</button>` : '';
-  $('#v-friends').innerHTML = `<div class="search off">${ic('users')}<span>ابحث باسم المستخدم…</span></div>
-    ${empty('users', 'الأصدقاء جايين قريباً', 'رح تقدر تضيف أصحابك باسم المستخدم، تقبل طلباتهم، وتشوف مين متصل وتعزمهم على طاولتك.' + (needAcc ? '<br>جهّز حالك: الأصدقاء بدهم حساب.' : needUn ? '<br>جهّز حالك: اختار اسم مستخدم ليلاقوك.' : ''), cta)}`;
-}
-
 /* ================= تعلّم ================= */
 let learnTab = null; const drillState = {};
 function renderLearn() {
@@ -146,21 +138,21 @@ function renderLearn() {
   if (learnTab === 'lessons') return renderLessons();
   if (learnTab === 'drills') return renderDrills();
   $('#v-learn').innerHTML = `
-    <div class="card2"><b>مسارك</b><div class="xp"><i style="width:${Math.round(done / 16 * 100)}%"></i></div><span class="note">أنهيت ${done} من 16 درساً · حللت ${solved} من ${DRILLS.length} تمارين</span></div>
-    <div class="list">${item('book', 'الدروس', '4 مراحل من القواعد للاحتراف', 'data-l="lessons"', `<span class="pg">${done}/16</span>`)}${item('cards', 'تمارين المواقف', 'اختار الورقة الصح بموقف حقيقي', 'data-l="drills"', `<span class="pg">${solved}/${DRILLS.length}</span>`)}${item('bulb', 'العب مع المدرب <span class="tag2">للمبتدئين</span>', 'تلميحات وشرح لكل حركة، ومراجعة بعد كل جولة', 'data-l="coach"')}</div>
-    <div class="card2" id="daily"><div class="sec" style="margin:0"><b>تحدّي اليوم</b><span class="link">${dd ? '✓ أنجزته' : '+50 خبرة'}</span></div>${drillHTML(di, true)}</div>`;
+    <div class="card2"><b>مسارك</b><div class="xp"><i style="width:${Math.round(done / 16 * 100)}%"></i></div><span class="note">خلصت ${done} من 16 درس · حلّيت ${solved} من ${DRILLS.length} تمارين</span></div>
+    <div class="list">${item('book', 'الدروس', '4 مراحل من القواعد للاحتراف', 'data-l="lessons"', `<span class="pg">${done}/16</span>`)}${item('cards', 'تمارين المواقف', 'اختار الورقة الصح بموقف حقيقي', 'data-l="drills"', `<span class="pg">${solved}/${DRILLS.length}</span>`)}${item('bulb', 'العب مع المدرب <span class="tag2">للمبتدئين</span>', 'تلميحات وشرح لكل حركة، ومراجعة بعد كل تسماية', 'data-l="coach"')}</div>
+    <div class="card2" id="daily"><div class="sec" style="margin:0"><b>تحدي اليوم</b><span class="link">${dd ? '✓ خلصته' : '+50 خبرة'}</span></div>${drillHTML(di, true)}</div>`;
 }
 function renderLessons() {
-  $('#v-learn').innerHTML = `<button class="link" data-l="back">→ رجوع</button><h2>الدروس</h2>` + LESSONS.map((L, i) => `<div class="card2"><h3>${L.n}</h3>${L.ls.map(([t, pts], j) => { const k = i + '-' + j, ok = P().done[k];
-    return `<details class="lsn"><summary>${t}${ok ? ' <span class="ok">✓</span>' : ''}</summary><ul>${pts.map(x => `<li>${esc(x)}</li>`).join('')}</ul>${ok ? '' : `<button class="btn ghost" data-lesson="${k}">أنهيت الدرس (+20 خبرة)</button>`}</details>`; }).join('')}</div>`).join('');
+  $('#v-learn').innerHTML = `<h2>الدروس</h2>` + LESSONS.map((L, i) => `<div class="card2"><h3>${L.n}</h3>${L.ls.map(([t, pts], j) => { const k = i + '-' + j, ok = P().done[k];
+    return `<details class="lsn"><summary>${t}${ok ? ' <span class="ok">✓</span>' : ''}</summary><ul>${pts.map(x => `<li>${esc(x)}</li>`).join('')}</ul>${ok ? '' : `<button class="btn ghost" data-lesson="${k}">خلصت الدرس (+20 خبرة)</button>`}</details>`; }).join('')}</div>`).join('');
 }
 function renderDrills() {
-  $('#v-learn').innerHTML = `<button class="link" data-l="back">→ رجوع</button><h2>تمارين المواقف</h2><p class="muted">كل تمرين تحلّه أول مرة يمنحك 25 خبرة.</p>` + DRILLS.map((_, i) => `<div class="card2">${drillHTML(i)}</div>`).join('');
+  $('#v-learn').innerHTML = `<h2>تمارين المواقف</h2><p class="muted">كل تمرين بتحلّه أول مرة بيعطيك 25 خبرة.</p>` + DRILLS.map((_, i) => `<div class="card2">${drillHTML(i)}</div>`).join('');
 }
 const PC = t => t.split(' ').map(x => { const s = '♠♥♣♦'.indexOf(x.slice(-1)), k = x.slice(0, -1); return E.cid(s, { A: 14, K: 13, Q: 12, J: 11 }[k] || +k); });
 const dailyIdx = () => Math.floor(Date.now() / 864e5) % DRILLS.length;
 function staticBoard(bd) {
-  return `<div class="board">${[1, 0, 3, 2].map(s => { const b = bd[s]; let h = ''; if (!b) h = `<span class="slot ${s % 2 ? 'red' : ''}">${E.SU[s]}</span>`; else for (let r = b[0]; r <= b[1]; r++) h += cardHTML(E.cid(s, r), '', `style="--k:${r - 2}"`); return `<div class="brow">${h}</div>`; }).join('')}</div>`;
+  return `<div class="board">${[1, 0, 3, 2].map(s => { const b = bd[s]; let h = ''; if (!b) h = `<span class="slot ${s % 2 ? 'red' : ''}">${E.SU[s]}</span>`; else for (let r = b[0]; r <= b[1]; r++) h += cardHTML(E.cid(s, r)); return `<div class="brow">${h}</div>`; }).join('')}</div>`;
 }
 function drillHTML(i, daily) {
   const d = DRILLS[i], h = PC(d.hand), st = drillState[i];
@@ -170,8 +162,125 @@ function drillHTML(i, daily) {
     ${d.board ? `<div class="dboard">${staticBoard(d.board)}</div>` : ''}
     <div class="dh">${h.map(c => d.opts ? cardHTML(c, '', 'style="--w:46px"') : `<button class="${st && st.pick === c ? 'pick' : ''}" data-d="${i}" data-c="${c}" ${daily ? 'data-daily="1"' : ''}>${cardHTML(c)}</button>`).join('')}</div>
     ${d.opts ? `<div class="seg">${d.opts.map((o, j) => `<button data-d="${i}" data-o="${j}" ${daily ? 'data-daily="1"' : ''} aria-pressed="${!!st && st.pick === j}">${o}</button>`).join('')}</div>` : ''}
-    ${st ? `<div class="fb ${st.ok ? 'great' : 'bad'}"><b>${st.ok ? 'صحيح' : 'ليس الأفضل، حاول مرة أخرى'}</b><p>${st.ok ? esc(d.ex) : 'فكّر: أي ورقة لن تأكل بها، أو تتخلص بها من خطر؟'}</p></div>` : ''}</div>`;
+    ${st ? `<div class="fb ${st.ok ? 'great' : 'bad'}"><b>${st.ok ? 'صح!' : 'مو الأحسن، جرّب مرة تانية'}</b><p>${st.ok ? esc(d.ex) : 'فكّر: أي ورقة ما رح تاكل فيها، أو بتخلّصك من خطر؟'}</p></div>` : ''}</div>`;
 }
+
+/* ================= الأصدقاء ================= */
+let SOC = null, findRes = undefined, hbT = 0; const PROF = new Map();
+const SEEN_KEY = 'alshilla.soc.seen';
+function startSocial() {
+  clearInterval(hbT); SOC = null;
+  if (!C.social()) { C.stopSocial(); if (curView === 'friends') renderFriends(); return; }
+  S.flush(); C.heartbeat(); hbT = setInterval(() => { if (document.visibilityState === 'visible') C.heartbeat(); }, 60000);
+  let first = true;
+  C.watchSocial(async st => {
+    if (!st) { SOC = null; return; }
+    const ids = [...new Set([...st.inc, ...st.out, ...st.fr, ...st.bl].map(x => x.uid))];
+    await Promise.all(ids.map(async u => { try { PROF.set(u, await C.profile(u)); } catch (e) { } }));
+    // تنبيهات: طلب جديد، أو صديق جديد
+    let seen = {}; try { seen = JSON.parse(localStorage.getItem(SEEN_KEY) || '{}'); } catch (e) { }
+    for (const r of st.inc) if (!seen['i' + r.uid + r.at]) { seen['i' + r.uid + r.at] = 1; if (!first || Date.now() - r.at < 864e5) { S.addNote('friend', `${uname(r.uid)} بعتلك طلب صداقة`); if (!first) sfx('pop'); } }
+    for (const f of st.fr) if (!seen['f' + f.uid]) { seen['f' + f.uid] = 1; if (!first) S.addNote('accept', `صرت صديق مع ${uname(f.uid)}`); }
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch (e) { }
+    first = false; SOC = st; S.save(false); updBell();
+    if (curView === 'friends' && !sheetOpen() && document.activeElement?.id !== 'fq') renderFriends();
+  });
+}
+const uname = uid => { const p = PROF.get(uid); return p ? '@' + p.username : 'لاعب'; };
+const online = p => p && Date.now() - (p.seen || 0) < 150000;
+function seenText(p) { if (!p) return ''; if (online(p)) return '<span class="on-t">متصل هلق</span>'; const m = Math.round((Date.now() - (p.seen || 0)) / 6e4); return 'آخر ظهور ' + (m < 60 ? `من ${m} دقيقة` : m < 1440 ? `من ${Math.round(m / 60)} ساعة` : `من ${Math.round(m / 1440)} يوم`); }
+function personRow(uid, end, sub) {
+  const p = PROF.get(uid); if (!p) return '';
+  return `<div class="pr" data-who="${uid}"><span class="avw">${avatarHTML(p.avatar, (p.name || p.username || 'أ')[0])}${online(p) ? '<i class="dot"></i>' : ''}</span><span class="tx"><b>${esc(p.name || p.username)} ${p.flag ? flagHTML(p.flag) : ''}</b><small>${sub ?? '<bdi dir="ltr">@' + esc(p.username) + '</bdi> · مستوى ' + (p.lv || 1)}</small></span>${end || ''}</div>`;
+}
+function renderFriends() {
+  const u = C.user(), needAcc = cloudState === 'on' && (!u || u.anon), needUn = !needAcc && !P().username;
+  if (cloudState !== 'on' || needAcc || needUn) {
+    const cta = cloudState !== 'on' ? '' : needAcc ? `<button class="btn" data-acc="register">اعمل حساب</button>` : `<button class="btn" data-a="edit">اختار اسم مستخدم</button>`;
+    $('#v-friends').innerHTML = empty('users', 'ضيف أصحابك', cloudState !== 'on' ? 'الأصدقاء بدهم نت. اتصل وارجع.' : needAcc ? 'لتضيف أصحابك وتلاقيهم، لازم يكون عندك حساب.' : 'اختار اسم مستخدم إنجليزي، وأصحابك بيلاقوك فيه.', cta);
+    return;
+  }
+  const st = SOC;
+  const res = findRes === undefined ? '' : findRes === null ? '<p class="note fr-r">ما لقينا حدا بهالاسم.</p>' : `<div class="list fr-r">${resultRow(findRes)}</div>`;
+  $('#v-friends').innerHTML = `
+    <form class="search" id="fsearch">${ic('users')}<input id="fq" class="ltr" placeholder="ابحث باسم المستخدم…" autocapitalize="none" autocomplete="off" spellcheck="false" enterkeyhint="search"><button class="btn sm2">بحث</button></form>${res}
+    ${!st ? '<p class="note">عم نحمّل…</p>' : `
+    ${st.inc.length ? `<h2 class="sh">طلبات صداقة <span class="badge2">${st.inc.length}</span></h2><div class="list">${st.inc.map(r => personRow(r.uid, `<button class="btn sm2" data-fr="accept" data-u="${r.uid}">قبول</button><button class="ib xs" data-fr="decline" data-u="${r.uid}" aria-label="رفض">${ic('x')}</button>`)).join('')}</div>` : ''}
+    <h2 class="sh">أصدقائي <span class="note">${st.fr.length ? `${st.fr.filter(f => online(PROF.get(f.uid))).length} متصلين` : ''}</span></h2>
+    ${st.fr.length ? `<div class="list">${st.fr.slice().sort((x, y) => (PROF.get(y.uid)?.seen || 0) - (PROF.get(x.uid)?.seen || 0)).map(f => personRow(f.uid, ic('chev', 'go'), seenText(PROF.get(f.uid)))).join('')}</div>`
+      : empty('users', 'لسا ما عندك أصدقاء', 'ابحث عن أصحابك باسم المستخدم فوق، وابعتلهم طلب. واسمك إنت: <b class="ltr-in">@' + esc(P().username) + '</b>')}
+    ${st.out.length ? `<h2 class="sh">طلبات بعتها</h2><div class="list">${st.out.map(r => personRow(r.uid, `<button class="btn ghost sm2" data-fr="cancel" data-u="${r.uid}">إلغاء</button>`, 'ناطرين ردّه')).join('')}</div>` : ''}`}`;
+}
+function rel(uid) {
+  const st = SOC || { inc: [], out: [], fr: [], bl: [] };
+  return uid === C.user()?.uid ? 'me' : st.fr.some(x => x.uid === uid) ? 'friend' : st.inc.some(x => x.uid === uid) ? 'inc' : st.out.some(x => x.uid === uid) ? 'out' : st.bl.some(x => x.uid === uid) ? 'blocked' : 'none';
+}
+function resultRow(p) {
+  PROF.set(p.uid, p);
+  const r = rel(p.uid), end = { me: '<span class="note">هاد إنت 😄</span>', friend: '<span class="note">صديقك ✓</span>', inc: `<button class="btn sm2" data-fr="accept" data-u="${p.uid}">قبول</button>`, out: '<span class="note">انبعت الطلب</span>', blocked: '<span class="note">محظور</span>', none: `<button class="btn sm2" data-fr="add" data-u="${p.uid}">أضف</button>` }[r];
+  return personRow(p.uid, end);
+}
+// كرت اللاعب
+function playerCard(uid) {
+  const p = PROF.get(uid); if (!p) return;
+  const r = rel(uid), tt = TITLE_DEFS.filter(d => (p.tt || {})[d.id]).sort((a, b) => p.tt[b.id] - p.tt[a.id]);
+  const main = r === 'friend' ? `<button class="btn ghost" data-pc="unfriend">حذف من الأصدقاء</button>` : r === 'inc' ? `<button class="btn" data-pc="accept">قبول الطلب</button>` : r === 'out' ? `<button class="btn ghost" data-pc="cancel">إلغاء الطلب</button>` : r === 'blocked' ? `<button class="btn ghost" data-pc="unblock">فك الحظر</button>` : r === 'none' ? `<button class="btn" data-pc="add">أضف صديق</button>` : '';
+  sheet(`<div class="pcard">${avatarHTML(p.avatar, (p.name || p.username || 'أ')[0], 'lg')}<h2>${esc(p.name || p.username)} ${p.flag ? flagHTML(p.flag) : ''}</h2><span class="un">@${esc(p.username)}</span>
+    <div class="pmeta"><span class="lv">مستوى ${p.lv || 1}</span>${seenText(p) ? `<span class="note">${seenText(p)}</span>` : ''}</div>
+    ${tt.length ? `<div class="ptt">${tt.map(d => `<span class="t${p.tt[d.id]}"><i>${d.ic}</i>${d.name}</span>`).join('')}</div>` : '<p class="note">لسا ما عنده ألقاب</p>'}
+    ${r !== 'me' ? `<div class="row">${main}</div><div class="row"><button class="btn ghost" data-pc="block" ${r === 'blocked' ? 'hidden' : ''}>حظر</button><button class="btn ghost" data-pc="report">إبلاغ</button></div>` : ''}</div>`,
+    { cls: 'compact', onClick: async e => {
+      const b = e.target.closest('[data-pc]'); if (!b) return; const k = b.dataset.pc; b.disabled = true;
+      try {
+        if (k === 'add') { await C.sendReq(uid); toast('<b>انبعت الطلب</b>'); }
+        if (k === 'accept') { await C.acceptReq(uid); toast(`<b>صرتو أصدقاء!</b>`); }
+        if (k === 'cancel') await C.dropReq(C.user().uid, uid);
+        if (k === 'unfriend') { await C.unfriend(uid); toast('انحذف من أصدقائك'); }
+        if (k === 'unblock') { await C.unblock(uid); toast('انفك الحظر'); }
+        if (k === 'block') return confirmBlock(uid);
+        if (k === 'report') return reportSheet(uid);
+        closeSheet(); findRes = undefined; renderFriends();
+      } catch (err) { b.disabled = false; toast(C.errMsg(err)); }
+    } });
+}
+function confirmBlock(uid) {
+  sheet(`<h2>بدك تحظر ${esc(uname(uid))}؟</h2><p class="note">ما عاد يقدر يبعتلك طلبات أو دعوات، وبينحذف من أصدقائك.</p><div class="row"><button class="btn danger" data-y="1">حظر</button><button class="btn ghost" data-n="1">رجوع</button></div>`,
+    { cls: 'compact', onClick: async e => {
+      if (e.target.closest('[data-n]')) return closeSheet();
+      if (!e.target.closest('[data-y]')) return;
+      try { await C.block(uid); closeSheet(); toast('<b>انحظر</b>'); findRes = undefined; renderFriends(); } catch (err) { toast(C.errMsg(err)); }
+    } });
+}
+function reportSheet(uid) {
+  const R = ['اسم أو صورة مسيئة', 'كلام مسيء', 'غش', 'إزعاج', 'شي تاني'];
+  sheet(`<h2>إبلاغ عن ${esc(uname(uid))}</h2><p class="note">شو المشكلة؟</p><div class="menu">${R.map(r => `<button data-r="${esc(r)}">${r}</button>`).join('')}</div>`,
+    { cls: 'compact', onClick: async e => {
+      const b = e.target.closest('[data-r]'); if (!b) return;
+      try { await C.report(uid, b.dataset.r); closeSheet(); toast('<b>وصلنا البلاغ، شكراً</b>'); } catch (err) { toast(C.errMsg(err)); }
+    } });
+}
+function blockedSheet() {
+  const L = (SOC?.bl || []);
+  sheet(`<h2>المحظورين</h2>${L.length ? `<div class="list">${L.map(b => personRow(b.uid, `<button class="btn ghost sm2" data-ub="${b.uid}">فك الحظر</button>`)).join('')}</div>` : '<p class="note">ما في حدا محظور.</p>'}`,
+    { cls: 'compact', onClick: async e => { const b = e.target.closest('[data-ub]'); if (!b) return; try { await C.unblock(b.dataset.ub); closeSheet(); toast('انفك الحظر'); } catch (err) { toast(C.errMsg(err)); } } });
+}
+async function friendAction(k, uid, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    if (k === 'add') { await C.sendReq(uid); toast('<b>انبعت الطلب</b>'); }
+    if (k === 'accept') { await C.acceptReq(uid); toast('<b>صرتو أصدقاء!</b>'); sfx('chime'); }
+    if (k === 'decline') await C.dropReq(uid, C.user().uid);
+    if (k === 'cancel') await C.dropReq(C.user().uid, uid);
+    findRes = undefined; renderFriends();
+  } catch (err) { if (btn) btn.disabled = false; toast(C.errMsg(err)); }
+}
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'fsearch') return; e.preventDefault();
+  const q = $('#fq').value; if (!q.trim()) return;
+  const b = e.target.querySelector('button'); b.disabled = true;
+  try { findRes = await C.findUser(q); } catch (err) { findRes = null; }
+  renderFriends(); $('#fq').value = q;
+});
 
 /* ================= ملفي ================= */
 function renderProfile() {
@@ -183,7 +292,7 @@ function renderProfile() {
   const sw = (k, label, sub = '') => `<div class="rowx"><span><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span><button class="sw" role="switch" data-sw="${k}" aria-checked="${!!P().cfg[k]}" aria-label="${label}"></button></div>`;
   $('#v-profile').innerHTML = `
     <div class="cd phead">${avatarHTML(P().avatar, (P().name || 'أ')[0], 'lg')}<div class="mt"><b class="nm">${meName()} ${P().flag ? flagHTML(P().flag) : ''}</b>${P().username ? `<span class="un">@${esc(P().username)}</span>` : '<span class="un muted">بدون اسم مستخدم</span>'}${xpBar()}</div><button class="ib" data-a="edit" aria-label="تعديل الملف"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg></button></div>
-    <div class="stats"><div><b>${s.games}</b><span>مباراة</span></div><div><b>${s.wins}</b><span>فوز</span></div><div><b>${wr}</b><span>نسبة الفوز</span></div><div><b>${s.claims}</b><span>فرش</span></div><div><b>${s.trixFirst}</b><span>أول بالتركس</span></div><div><b>${P().xp}</b><span>خبرة</span></div></div>
+    <div class="stats"><div><b>${s.games}</b><span>لعبة</span></div><div><b>${s.wins}</b><span>فوز</span></div><div><b>${wr}</b><span>نسبة الفوز</span></div><div><b>${s.claims}</b><span>فرش</span></div><div><b>${s.trixFirst}</b><span>أول بالتركس</span></div><div><b>${P().xp}</b><span>خبرة</span></div></div>
     <h2 class="sh">ألقابي <span class="note">${T.filter(t => t.tier).length} من ${T.length}</span></h2>
     <div class="titles">${T.map(t => { const nx = t.t[t.tier], prev = t.tier ? t.t[t.tier - 1] : 0, pc = nx ? Math.min(100, Math.round((t.val - prev) / (nx - prev) * 100)) : 100;
       return `<div class="tl t${t.tier}"><span class="md">${t.ic}</span><div class="tx"><b>${t.name}${t.tier ? `<em>${TIERS[t.tier - 1]}</em>` : ''}</b><small>${t.d}</small><span class="xp"><i style="width:${pc}%"></i></span><small class="num">${nx ? `${t.val.toLocaleString('en')} / ${nx.toLocaleString('en')}` : 'ذهبي مكتمل ✓'}</small></div></div>`; }).join('')}</div>
@@ -194,7 +303,7 @@ function renderProfile() {
     <h2 class="sh">الإعدادات</h2>
     <div class="cd grp"><h4>الصوت والاهتزاز</h4>${sw('sound', 'الأصوات')}${sw('haptic', 'الاهتزاز')}</div>
     <div class="cd grp"><h4>اللعب</h4>${sw('oneTap', 'رمي الورقة بضغطة وحدة', 'إذا مطفي: ضغطة بترفع الورقة والتانية بترميها')}${sw('motion', 'الحركة والمؤثرات')}${speedRow()}</div>
-    <div class="cd grp"><button class="rowx" data-a="rules"><b>القوانين</b>${ic('chev', 'go')}</button><button class="rowx" data-a="privacy"><b>سياسة الخصوصية</b>${ic('chev', 'go')}</button>${cloudState === 'on' ? `<button class="rowx danger" data-acc="delete"><b>حذف حسابي نهائياً</b>${ic('chev', 'go')}</button>` : ''}</div>`;
+    <div class="cd grp">${C.social() ? `<button class="rowx" data-a="blocked"><b>المحظورين</b>${ic('chev', 'go')}</button>` : ''}<button class="rowx" data-a="rules"><b>القوانين</b>${ic('chev', 'go')}</button><button class="rowx" data-a="privacy"><b>سياسة الخصوصية</b>${ic('chev', 'go')}</button>${cloudState === 'on' ? `<button class="rowx danger" data-acc="delete"><b>حذف حسابي نهائياً</b>${ic('chev', 'go')}</button>` : ''}</div>`;
 }
 const speedRow = () => `<div class="rowx"><b>سرعة البوتات</b><div class="seg">${[['slow', 'هادية'], ['normal', 'عادية'], ['fast', 'سريعة']].map(([v, l]) => `<button data-speed="${v}" aria-pressed="${P().cfg.speed === v}">${l}</button>`).join('')}</div></div>`;
 function settingsHTML() {
@@ -203,14 +312,14 @@ function settingsHTML() {
 }
 
 /* ================= التنبيهات ================= */
-const NIC = { level: 'star', table: 'table', title: 'crown', daily: 'star' };
+const NIC = { level: 'star', table: 'table', title: 'crown', daily: 'star', friend: 'users', accept: 'users' };
 function ago(t) { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? 'هلق' : m < 60 ? `من ${m} دقيقة` : m < 1440 ? `من ${Math.round(m / 60)} ساعة` : `من ${Math.round(m / 1440)} يوم`; }
 function showNotes() {
   const N = P().notes || [];
   sheet(`<h2>التنبيهات</h2>${N.length ? `<div class="notes">${N.map(n => `<button class="nt ${n.read ? '' : 'new'}" data-nk="${n.kind}"><span class="ii">${ic(NIC[n.kind] || 'bell')}</span><span class="tx"><b>${esc(n.text)}</b><small>${ago(n.at)}</small></span></button>`).join('')}</div>`
     : empty('bell', 'ما في تنبيهات', 'هون رح يوصلك كل شي جديد: طلبات الصداقة، الدعوات، الألقاب والمستويات.')}`, { cls: 'compact', onClick: e => {
       const n = e.target.closest('[data-nk]'); if (!n) return; closeSheet();
-      const k = n.dataset.nk; location.hash = k === 'daily' ? '#learn' : k === 'table' ? '#play' : '#profile';
+      const k = n.dataset.nk; location.hash = k === 'daily' ? '#learn' : k === 'table' ? '#play' : k === 'friend' || k === 'accept' ? '#friends' : '#profile';
     } });
   S.markRead(); updBell();
 }
@@ -220,8 +329,8 @@ function editProfile() {
   let flag = P().flag, avatar = P().avatar;
   const pn = sheet(`<h2>تعديل الملف</h2>
     <div class="avedit"><span id="avprev">${avatarHTML(avatar, (P().name || 'أ')[0], 'lg')}</span><div><label class="btn ghost" style="min-height:40px">تغيير الصورة<input type="file" accept="image/*" id="avfile" hidden></label>${avatar ? '<button class="link" data-rmav="1" style="display:block;margin-top:8px">إزالة الصورة</button>' : ''}</div></div>
-    <div class="field"><label for="fname">الاسم</label><input id="fname" maxlength="20" value="${esc(P().name)}" placeholder="مثلاً: أبو علي"><span class="hint">يظهر على الطاولة. من حرف إلى 20 حرفاً.</span></div>
-    <div class="field"><label for="fuser">اسم المستخدم</label><input id="fuser" class="ltr" maxlength="15" value="${esc(P().username)}" placeholder="abu_ali" autocapitalize="none" autocomplete="off" spellcheck="false"><span class="hint">حروف إنجليزية وأرقام و _ فقط، يبدأ بحرف، من 2 إلى 15.${cloudState === 'on' ? '' : ' يحتاج اتصالاً بالحفظ السحابي.'}</span><span class="err" id="uerr"></span></div>
+    <div class="field"><label for="fname">الاسم</label><input id="fname" maxlength="20" value="${esc(P().name)}" placeholder="مثلاً: أبو علي"><span class="hint">بيطلع عالطاولة. من حرف لـ 20 حرف.</span></div>
+    <div class="field"><label for="fuser">اسم المستخدم</label><input id="fuser" class="ltr" maxlength="15" value="${esc(P().username)}" placeholder="abu_ali" autocapitalize="none" autocomplete="off" spellcheck="false"><span class="hint">حروف إنجليزي وأرقام و _ بس، بيبلش بحرف، من 2 لـ 15. فيه بيلاقوك أصحابك.${cloudState === 'on' ? '' : ' بدك تكون متصل.'}</span><span class="err" id="uerr"></span></div>
     <div class="field"><label>العلم</label><div class="flags">${FLAGS.map(([cc, n]) => `<button data-flag="${cc}" aria-pressed="${flag === cc}">${flagHTML(cc)}<span>${n}</span></button>`).join('')}</div></div>
     <button class="btn wide" data-save="1">حفظ</button>`, { cls: 'compact', onClick: async e => {
       const f = e.target.closest('[data-flag]');
@@ -230,20 +339,20 @@ function editProfile() {
       if (!e.target.closest('[data-save]')) return;
       const name = $('#fname').value.trim().replace(/\s+/g, ' '), un = $('#fuser').value.trim().toLowerCase();
       const bad = w => BANNED.some(b => w.toLowerCase().includes(b));
-      if (name && bad(name)) return toast('الاسم يحتوي كلمة غير مسموحة');
+      if (name && bad(name)) return toast('الاسم فيه كلمة مو مسموحة');
       if (un && un !== P().username) {
-        if (!/^[a-z][a-z0-9_]{1,14}$/.test(un)) { $('#uerr').textContent = 'اسم المستخدم غير صالح.'; return; }
-        if (bad(un)) { $('#uerr').textContent = 'اسم المستخدم غير مسموح.'; return; }
-        if (cloudState !== 'on') { $('#uerr').textContent = 'تحتاج اتصالاً بالحفظ السحابي لحجز اسم المستخدم.'; return; }
+        if (!/^[a-z][a-z0-9_]{1,14}$/.test(un)) { $('#uerr').textContent = 'اسم المستخدم مو صالح.'; return; }
+        if (bad(un)) { $('#uerr').textContent = 'اسم المستخدم مو مسموح.'; return; }
+        if (cloudState !== 'on') { $('#uerr').textContent = 'لازم تكون متصل لتحجز اسم المستخدم.'; return; }
         const btn = e.target.closest('[data-save]'); btn.disabled = true;
         try { await S.flush(); await C.setUsername(un, P().username); P().username = un; }
         catch (err) { btn.disabled = false; $('#uerr').textContent = C.errMsg(err); return; }
       }
-      P().name = name; P().flag = flag; P().avatar = avatar; S.save(); closeSheet(); rerender(); toast('<b>حُفظ ملفك</b>');
+      P().name = name; P().flag = flag; P().avatar = avatar; S.save(); closeSheet(); rerender(); toast('<b>انحفظ ملفك</b>');
     } });
   pn.querySelector('#avfile').addEventListener('change', async ev => {
     const f = ev.target.files[0]; if (!f) return;
-    try { avatar = await shrinkImage(f); $('#avprev').innerHTML = avatarHTML(avatar, '', 'lg'); } catch (e) { toast('تعذّر قراءة الصورة'); }
+    try { avatar = await shrinkImage(f); $('#avprev').innerHTML = avatarHTML(avatar, '', 'lg'); } catch (e) { toast('ما قدرنا نقرأ الصورة'); }
   });
 }
 function shrinkImage(file) {
@@ -260,29 +369,29 @@ function shrinkImage(file) {
 function authForm(kind) {
   const reg = kind === 'register';
   sheet(`<h2>${reg ? 'احفظ حسابك' : 'تسجيل الدخول'}</h2>
-    ${reg ? '<p class="note">كل تقدّمك الحالي سيُحفظ في هذا الحساب.</p>' : '<p class="note">تقدّمك كضيف على هذا الجهاز سيُستبدل بتقدّم حسابك.</p>'}
+    ${reg ? '<p class="note">كل تقدّمك هلق رح ينحفظ بهالحساب.</p>' : '<p class="note">تقدّمك كضيف على هالجهاز رح يتبدّل بتقدّم حسابك.</p>'}
     <div class="field"><label for="aem">البريد الإلكتروني</label><input id="aem" type="email" class="ltr" autocomplete="email" inputmode="email"></div>
-    <div class="field"><label for="apw">كلمة المرور</label><input id="apw" type="password" class="ltr" autocomplete="${reg ? 'new-password' : 'current-password'}"><span class="hint">${reg ? '6 أحرف على الأقل' : ''}</span></div>
-    ${reg ? '<div class="field"><label for="apw2">تأكيد كلمة المرور</label><input id="apw2" type="password" class="ltr" autocomplete="new-password"></div>' : ''}
+    <div class="field"><label for="apw">كلمة السر</label><input id="apw" type="password" class="ltr" autocomplete="${reg ? 'new-password' : 'current-password'}"><span class="hint">${reg ? '6 أحرف عالأقل' : ''}</span></div>
+    ${reg ? '<div class="field"><label for="apw2">أكّد كلمة السر</label><input id="apw2" type="password" class="ltr" autocomplete="new-password"></div>' : ''}
     <span class="err" id="aerr" style="color:#FF9A90"></span>
     <button class="btn wide" data-go="1">${reg ? 'حفظ الحساب' : 'دخول'}</button>
-    ${reg ? '' : '<button class="link" data-forgot="1" style="margin-top:12px">نسيت كلمة المرور؟</button>'}`, { cls: 'compact', onClick: async e => {
+    ${reg ? '' : '<button class="link" data-forgot="1" style="margin-top:12px">نسيت كلمة السر؟</button>'}`, { cls: 'compact', onClick: async e => {
       const em = $('#aem').value.trim(), pw = $('#apw').value;
-      if (e.target.closest('[data-forgot]')) { if (!em) return ($('#aerr').textContent = 'اكتب بريدك أولاً.'); try { await C.reset(em); toast('<b>أرسلنا رابط تغيير كلمة المرور إلى بريدك</b>'); } catch (err) { $('#aerr').textContent = C.errMsg(err); } return; }
+      if (e.target.closest('[data-forgot]')) { if (!em) return ($('#aerr').textContent = 'اكتب بريدك أول.'); try { await C.reset(em); toast('<b>بعتنالك رابط تغيير كلمة السر على بريدك</b>'); } catch (err) { $('#aerr').textContent = C.errMsg(err); } return; }
       if (!e.target.closest('[data-go]')) return;
-      if (reg && pw !== $('#apw2').value) return ($('#aerr').textContent = 'كلمتا المرور غير متطابقتين.');
+      if (reg && pw !== $('#apw2').value) return ($('#aerr').textContent = 'كلمتين السر مو متطابقين.');
       const btn = e.target.closest('[data-go]'); btn.disabled = true;
       try {
-        if (reg) { await C.register(em, pw); await S.flush(); toast('<b>حُفظ حسابك!</b> تقدّمك الآن في أمان.'); }
-        else { await C.login(em, pw); S.resetLocal(); await S.syncFromCloud(); applyCfg(); toast('<b>أهلاً بعودتك!</b>'); }
+        if (reg) { await C.register(em, pw); await S.flush(); toast('<b>انحفظ حسابك!</b> تقدّمك صار بأمان.'); }
+        else { await C.login(em, pw); S.resetLocal(); await S.syncFromCloud(); applyCfg(); toast('<b>أهلين، نوّرت!</b>'); }
         closeSheet(); rerender(); updBell();
       } catch (err) { btn.disabled = false; $('#aerr').textContent = C.errMsg(err); }
     } });
 }
 function deleteFlow() {
   const u = C.user(), needPw = u && !u.anon;
-  sheet(`<h2>حذف الحساب نهائياً</h2><p>سيُحذف كل شيء: الاسم، والصورة، والمستوى، والإنجازات. لا يمكن التراجع.</p>
-    ${needPw ? '<div class="field"><label for="dpw">كلمة المرور للتأكيد</label><input id="dpw" type="password" class="ltr"></div>' : ''}
+  sheet(`<h2>حذف الحساب نهائياً</h2><p>رح ينحذف كل شي: الاسم، والصورة، والمستوى، والألقاب، والأصدقاء. وما في رجعة.</p>
+    ${needPw ? '<div class="field"><label for="dpw">كلمة السر للتأكيد</label><input id="dpw" type="password" class="ltr"></div>' : ''}
     <span class="err" id="derr" style="color:#FF9A90"></span>
     <div class="row"><button class="btn danger" data-del="1">احذف نهائياً</button><button class="btn ghost" data-x="1">إلغاء</button></div>`, { cls: 'compact', onClick: async e => {
       if (e.target.closest('[data-x]')) return closeSheet();
@@ -293,29 +402,31 @@ function deleteFlow() {
 }
 function showPrivacy() {
   sheet(`<div class="policy"><h2>سياسة الخصوصية</h2>
-    <p><b>ما نحفظه:</b> اسمك واسم المستخدم والعلم والصورة التي تختارها، وتقدّمك في اللعبة (المستوى، الإحصائيات، الإنجازات، الإعدادات). وإذا حفظت حسابك نحفظ بريدك الإلكتروني لتسجيل الدخول فقط.</p>
-    <p><b>من يرى ماذا:</b> بريدك لا يظهر لأحد أبداً. بياناتك لا يقرأها أحد غيرك، وتمنع قواعد الأمان أي مستخدم آخر من الوصول إليها.</p>
-    <p><b>أين تُحفظ:</b> على جهازك، وفي خدمة Firebase من Google (خوادم أوروبية) إن كان الحفظ السحابي متاحاً.</p>
-    <p><b>لا إعلانات ولا بيع للبيانات:</b> لا نشارك بياناتك مع أي جهة.</p>
-    <p><b>حذف بياناتك:</b> من صفحة «ملفي» ← «حذف حسابي نهائياً»، فيُمسح كل شيء فوراً.</p></div>`, { cls: 'compact' });
+    <p><b>شو منحفظ:</b> اسمك واسم المستخدم والعلم والصورة اللي بتختارها، وتقدّمك باللعبة (المستوى، الإحصائيات، الألقاب، الإعدادات). وإذا حفظت حسابك منحفظ بريدك لتسجيل الدخول بس.</p>
+    <p><b>مين بيشوف شو:</b> بريدك ما بيشوفه حدا أبداً. ملفك العام (الاسم، اسم المستخدم، العلم، الصورة، المستوى) بيشوفه اللاعبين التانيين لتقدروا تصيروا أصدقاء. باقي بياناتك إلك لحالك.</p>
+    <p><b>وين بتنحفظ:</b> على جهازك، وبخدمة Firebase من Google إذا كان الحفظ السحابي متاح.</p>
+    <p><b>لا إعلانات ولا بيع بيانات:</b> ما منشارك بياناتك مع أي جهة.</p>
+    <p><b>الحظر والإبلاغ:</b> اللي بتحظره ما بيقدر يبعتلك طلب صداقة. والإبلاغ بيوصل لإدارة اللعبة بس.</p>
+    <p><b>حذف بياناتك:</b> من «ملفي» ← «حذف حسابي نهائياً»، وبينمسح كل شي فوراً.</p></div>`, { cls: 'compact' });
 }
 function showRules() {
   sheet(`<div class="policy"><h2>القوانين</h2><ul>
-    <li>4 لاعبين و52 ورقة، 13 لكل لاعب. اتجاه اللعب: أنت، ثم يمينك، ثم مقابلك، ثم يسارك.</li>
-    <li>4 ممالك، وكل لاعب صاحب مملكة مرة. صاحب المملكة يرى يده ويختار عقداً لم يلعبه، ويبدأ هو.</li>
+    <li>4 لاعبين و52 ورقة، 13 لكل واحد. اللعب بيمشي: إنت، بعدين يمينك، بعدين مقابلك، بعدين يسارك.</li>
+    <li>4 ممالك، وكل لاعب بيصير صاحب مملكة مرة. صاحب المملكة بيشوف إيده وبيختار تسماية ما لعبها، وهو بيبدأ.</li>
     <li><b>التركس العادي:</b> ملك الكبة ‎-75، البنات ‎-25 للبنت، الديناري ‎-10 للورقة، اللطوش ‎-15 للطشة، التركس ‎+200/‎+150/‎+100/‎+50.</li>
-    <li><b>الكومبلكس:</b> جولتان للمملكة: الكومبلكس (كل العقوبات معاً) ثم التركس، ويختار صاحب المملكة الترتيب.</li>
-    <li><b>الكشف:</b> صاحب الشايب أو البنت يستطيع كشفها قبل اللعب، فتتضاعف عقوبتها على من يأكلها، ويأخذ صاحب الكشف نصفها إن أكلها غيره.</li>
-    <li>يجب اتّباع النوع، وأعلى ورقة من النوع المطلوب تأكل. رمي الشايب اختياري.</li>
-    <li><b>التركس:</b> الشب يفتح النوع، ثم البناء صعوداً حتى الآس ونزولاً حتى الاثنين. الباس ممنوع ما دامت معك حركة.</li>
-    <li><b>الفرش:</b> حين تُحسم النتيجة مهما لعب الجميع يظهر زر «افرش» لينهي الجولة فوراً.</li>
-    <li><b>يهودي:</b> كل لاعب لنفسه. <b>شراكة:</b> أنت ومقابلك فريق.</li></ul></div>`, { cls: 'compact' });
+    <li><b>الكومبلكس:</b> تسمايتين بكل مملكة: الكومبلكس (كل العقوبات مع بعض) والتركس، وصاحب المملكة بيختار الترتيب.</li>
+    <li><b>التدبيل:</b> صاحب الشايب أو البنت بيقدر يدبّلها قبل اللعب، فبتتضاعف عقوبتها على اللي بياكلها، وصاحب التدبيل بياخد نصها إذا أكلها غيره.</li>
+    <li>لازم تلحق النقش، وأعلى ورقة من النقش المطلوب بتاكل. رمي الشايب اختياري.</li>
+    <li><b>التركس:</b> الشب بيفتح النقش، وبعدين منبني لفوق لحد الآس ولتحت لحد الـ 2. الباس ممنوع طالما معك حركة.</li>
+    <li><b>الجويزات:</b> بالشراكة، أول التركس بتنكشف ورق الـ 2 جنب أصحابها لتمشّوا بعض.</li>
+    <li><b>الفرش:</b> لما تنحسم النتيجة مهما لعب الكل، بيطلع زر «افرش» وبيخلّص التسماية فوراً.</li>
+    <li><b>يهودي:</b> كل واحد لحاله. <b>شراكة:</b> إنت ومقابلك فريق.</li></ul></div>`, { cls: 'compact' });
 }
 function onboarding(step = 0) {
   const S3 = [
-    ['♠', 'أهلاً بك في الشلّة', 'بيت التركس: العب التركس والكومبلكس، يهودي أو شراكة، ضد شخصيات عبقرية لا ترحم.'],
+    ['♠', 'أهلين بالشلّة', 'بيت التركس: العب تركس وكومبلكس، يهودي أو شراكة، ضد شخصيات عبقرية ما بترحم.'],
     ['♛', 'كل ما لعبت بتطلع', '30 مستوى و8 طاولات فاخرة بتنفتح كل ما تقدّمت، وألقاب بدرجات برونزي وفضي وذهبي.'],
-    ['✦', 'تقدّمك محفوظ', 'تبدأ كضيف فوراً. ومن «ملفي» احفظ حسابك ببريد وكلمة مرور حتى لا يضيع تقدّمك أبداً.'],
+    ['✦', 'تقدّمك محفوظ', 'بتبدأ كضيف دغري. ومن «ملفي» احفظ حسابك ببريد وكلمة سر لحتى ما يضيع تقدّمك أبداً.'],
   ];
   const [ic, t, d] = S3[step];
   sheet(`<div class="onb"><div class="big" style="color:var(--gold2)">${ic}</div><h2>${t}</h2><p class="muted">${d}</p><div class="dots">${S3.map((_, i) => `<i class="${i === step ? 'on' : ''}"></i>`).join('')}</div>
@@ -345,6 +456,9 @@ document.addEventListener('click', e => {
   if (t.closest('#nav a')) buzz(5);
   // الصفحات
   const tb = t.closest('[data-table]'); if (tb) return pickTable(tb);
+  const fr = t.closest('[data-fr]'); if (fr) return friendAction(fr.dataset.fr, fr.dataset.u, fr);
+  const who = t.closest('[data-who]'); if (who) return playerCard(who.dataset.who);
+  if (t.closest('[data-a="blocked"]')) return blockedSheet();
   const go = t.closest('[data-go]')?.dataset.go;
   if (go === 'learn') { location.hash = '#learn'; return; }
   if (go === 'daily') { location.hash = '#learn'; setTimeout(() => $('#daily')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 120); return; }

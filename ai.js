@@ -1,5 +1,5 @@
 // الشلّة — عقل البوتات: ذاكرة كاملة + استنتاج القطع + محاكاة آلاف الاحتمالات (PIMC)
-import * as E from './engine.js?v=3';
+import * as E from './engine.js?v=4';
 const { suit, rank, cid, KH, isQ, legal, penParts, trickWinner, partner } = E;
 
 /* ---------- المعرفة العامة: ما لا يملكه كل لاعب (من القطع والباس) ---------- */
@@ -27,6 +27,8 @@ export function sample(st, know, p, rng = Math.random) {
   const playedSet = new Set(st.played), mine = new Set(st.hands[p]);
   const fixed = new Map();
   for (const k in st.dbl) { const c = +k, q = st.dbl[k]; if (q !== p && !playedSet.has(c) && !mine.has(c)) fixed.set(c, q); }
+  // الجويزات المكشوفة بالشراكة: مكانها معروف للكل
+  if (st.shown) for (const k in st.shown) { const c = +k, q = st.shown[k]; if (q !== p && !playedSet.has(c) && !mine.has(c)) fixed.set(c, q); }
   const pool = [];
   for (let c = 0; c < 52; c++) if (!playedSet.has(c) && !mine.has(c) && !fixed.has(c)) pool.push(c);
   const notSets = know ? know.notHas.map(a => new Set(a)) : [new Set(), new Set(), new Set(), new Set()];
@@ -78,12 +80,14 @@ export function quick(st, p, rng = Math.random) {
     });
   }
   const led = suit(t[0].c), w = trickWinner(t), mate = st.team && w.p === partner(p), last = t.length === 3;
+  // شريكه لسا ما لعب: ممكن ياكل اللطشة، فما منهرّب عقوبة
+  const mateLater = st.team && !mate && !t.some(x => x.p === partner(p));
   if (suit(L[0]) === led) {
     const under = L.filter(c => rank(c) < rank(w.c));
-    if (under.length) return mate ? best(under, c => rank(c) - pv(st, c) * 5) : best(under, c => pv(st, c) * 100 + rank(c));
+    if (under.length) return mate || mateLater ? best(under, c => rank(c) - pv(st, c) * 5) : best(under, c => pv(st, c) * 100 + rank(c));
     return last ? best(L, c => rank(c) - pv(st, c) * 100) : best(L, c => -rank(c) - pv(st, c) * 100);
   }
-  if (mate) return best(L, c => rank(c) - pv(st, c) * 100);
+  if (mate || mateLater) return best(L, c => rank(c) - pv(st, c) * 100);
   return best(L, c => {
     let v = pv(st, c) * 100 + rank(c);
     if (kOut && suit(c) === 1 && rank(c) === 14) v += 50;
@@ -163,43 +167,43 @@ export function why(st, p, c) {
   const SNm = E.SN, nm = E.cname;
   if (st.ct === 'trix') {
     const { opens, helps } = trixParts(st, p, c);
-    if (rank(c) === 11 && helps >= 2 && !opens) return 'فتح شب ' + SNm[suit(c)] + ' يفتح الطريق للخصوم من جهتين ولا يخدمك';
-    if (opens && helps) return 'تفتح لنفسك ' + opens + (opens > 1 ? ' أوراق' : ' ورقة') + ' بعدها، والفائدة للخصوم مؤجّلة';
-    if (opens) return 'تفتح لنفسك ' + opens + (opens > 1 ? ' أوراق' : ' ورقة') + ' ولا تفيد أحداً';
-    if (!helps) return 'ورقة ميتة: لا تفتح طريقاً لأحد';
-    return 'هذه بوّابة يحتاجها غيرك، فرميها يفكّ الخصوم';
+    if (rank(c) === 11 && helps >= 2 && !opens) return 'شب ' + SNm[suit(c)] + ' بيفتح الطريق للخصوم من جهتين وما بيخدمك';
+    if (opens && helps) return 'بتفتح لحالك ' + opens + (opens > 1 ? ' ورق' : ' ورقة') + ' بعدها، والفايدة للخصوم بتتأخر';
+    if (opens) return 'بتفتح لحالك ' + opens + (opens > 1 ? ' ورق' : ' ورقة') + ' وما بتفيد حدا';
+    if (!helps) return 'ورقة ميتة: ما بتفتح طريق لحدا';
+    return 'هي بوابة بيحتاجها غيرك، ورميها بيفكّ الخصوم';
   }
   const t = st.trick, h = st.hands[p], pen = pv(st, c);
   const unseen = []; const pl = new Set(st.played);
   for (let x = 0; x < 52; x++) if (!pl.has(x) && !h.includes(x)) unseen.push(x);
   if (!t.length) {
     const higher = unseen.filter(x => suit(x) === suit(c) && rank(x) > rank(c)).length;
-    if (pen) return 'تبدأ بورقة عقوبة وقد تأكلها بنفسك';
-    if (E.flags(st.ct).k && suit(c) === 1 && !st.kk && !h.includes(KH) && rank(c) < 13) return 'كبة صغيرة تضغط على حامل الشايب';
-    if (h.filter(x => suit(x) === suit(c)).length === 1) return 'تفرّغ يدك من ' + SNm[suit(c)] + ' لتهرّب عليه لاحقاً';
-    if (higher >= 2) return 'ورقة صغيرة وعند الخصوم ' + higher + ' أوراق أعلى منها، فاحتمال الأكل ضعيف';
-    return higher ? 'قد تأكل هذه اللطشة' : 'هذه أعلى ورقة باقية من نوعها: ستأكل بها';
+    if (pen) return 'عم تبدأ بورقة عقوبة وممكن تاكلها إنت';
+    if (E.flags(st.ct).k && suit(c) === 1 && !st.kk && !h.includes(KH) && rank(c) < 13) return 'كبة صغيرة بتضغط على صاحب الشايب';
+    if (h.filter(x => suit(x) === suit(c)).length === 1) return 'بتخلص من ' + SNm[suit(c)] + ' لتهرّب عليه بعدين';
+    if (higher >= 2) return 'ورقة صغيرة والخصوم معهم ' + higher + ' ورق أعلى منها، فاحتمال تاكل ضعيف';
+    return higher ? 'ممكن تاكل هاللطشة' : 'هي أعلى ورقة باقية من نقشها: رح تاكل فيها';
   }
   const w = trickWinner(t), led = suit(t[0].c), mate = st.team && w.p === partner(p);
   if (suit(c) !== led) {
-    if (pen) return mate ? 'انتبه: اللطشة لشريكك، والتهريب عليه يخسّر فريقك' : 'تهريب ' + nm(c) + ' وأنت قاطع، فيأكلها غيرك';
-    return 'أنت قاطع: تتخلص من ورقة عالية دون أن تأكل';
+    if (pen) return mate ? 'انتبه: اللطشة لشريكك، والتهريب عليه بيخسّر فريقك' : 'تهريب ' + nm(c) + ' وإنت قاطع، فبياكلها غيرك';
+    return 'إنت قاطع: بتخلص من ورقة عالية بدون ما تاكل';
   }
   if (rank(c) < rank(w.c)) {
     if (pen) return mate ? 'انتبه: اللطشة لشريكك' : 'تهريب ' + nm(c) + ' تحت ورقة أعلى منها';
-    return 'ورقة تحت الرابحة: لن تأكل بها';
+    return 'ورقة تحت الرابحة: ما رح تاكل فيها';
   }
-  if (t.length === 3) return pen ? 'ستأكل اللطشة ومعها ' + nm(c) : 'ستأكل اللطشة على كل حال، فارمِ أعلى ورقة لتتخلص منها';
-  return 'قد تأكل هذه اللطشة إن لم يلعب أحد بعدك أعلى منها';
+  if (t.length === 3) return pen ? 'رح تاكل اللطشة ومعها ' + nm(c) : 'رح تاكل اللطشة بكل الأحوال، فارمي أعلى ورقة لتخلص منها';
+  return 'ممكن تاكل هاللطشة إذا ما حدا لعب بعدك أعلى منها';
 }
 export function contractWhy(hand, ct) {
   const len = [0, 0, 0, 0]; hand.forEach(c => len[suit(c)]++);
   const has = (s, r) => hand.includes(cid(s, r));
-  if (ct === 'king') return has(1, 13) ? (len[1] >= 5 ? 'الشايب معك لكن الكبة طويلة تحميه' : 'الشايب معك مع كبة قليلة: خطر') : has(1, 14) ? 'آس الكبة معك وقد يجبرك على أكل الشايب' : 'لا شايب ولا آس كبة معك: عقد آمن';
-  if (ct === 'queens') { const q = [0, 1, 2, 3].filter(s => has(s, 12)).length; return q ? 'معك ' + q + (q > 1 ? ' بنات' : ' بنت') : 'لا بنات معك'; }
-  if (ct === 'diamonds') { const hi = hand.filter(c => suit(c) === 3 && rank(c) >= 10).length; return hi ? 'معك ديناري عالية قد تأكل بها' : 'ديناريك صغيرة'; }
-  if (ct === 'ltoosh') { const hi = hand.filter(c => rank(c) >= 12).length; return hi >= 4 ? 'أوراق عالية كثيرة تعني لطوشاً كثيرة' : 'أوراقك صغيرة نسبياً'; }
-  if (ct === 'trix') { const j = [0, 1, 2, 3].filter(s => has(s, 11)).length; return j >= 2 ? 'معك ' + j + ' شباب: تتحكم بفتح الأنواع' : j ? 'شب واحد: يد عادية للتركس' : 'لا شب معك: ستنتظر غيرك'; }
-  if (ct === 'complex') return has(1, 13) ? 'الشايب معك: الكومبلكس خطر' : 'يدك تتحمّل الكومبلكس';
+  if (ct === 'king') return has(1, 13) ? (len[1] >= 5 ? 'الشايب معك بس الكبة طويلة وبتحميه' : 'الشايب معك والكبة قليلة: خطر') : has(1, 14) ? 'آس الكبة معك وممكن يجبرك تاكل الشايب' : 'لا شايب ولا آس كبة معك: تسماية آمنة';
+  if (ct === 'queens') { const q = [0, 1, 2, 3].filter(s => has(s, 12)).length; return q ? 'معك ' + q + (q > 1 ? ' بنات' : ' بنت') : 'ما معك بنات'; }
+  if (ct === 'diamonds') { const hi = hand.filter(c => suit(c) === 3 && rank(c) >= 10).length; return hi ? 'معك ديناري عالية ممكن تاكل فيها' : 'ديناريك صغار'; }
+  if (ct === 'ltoosh') { const hi = hand.filter(c => rank(c) >= 12).length; return hi >= 4 ? 'ورق عالي كتير يعني لطوش كتير' : 'ورقك صغير نوعاً ما'; }
+  if (ct === 'trix') { const j = [0, 1, 2, 3].filter(s => has(s, 11)).length; return j >= 2 ? 'معك ' + j + ' شباب: إنت بتتحكم بفتح النقوش' : j ? 'شب واحد: إيد عادية للتركس' : 'ما معك شب: رح تستنى غيرك'; }
+  if (ct === 'complex') return has(1, 13) ? 'الشايب معك: الكومبلكس خطر' : 'إيدك بتتحمّل الكومبلكس';
   return '';
 }

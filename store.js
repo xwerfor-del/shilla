@@ -1,6 +1,6 @@
 // الشلّة — الملف الشخصي: يُحفظ على الجهاز دائماً، ويُزامَن مع Firebase عند توفره
-import * as C from './cloud.js?v=3';
-import { TITLE_DEFS, TIERS, tierOf, levelOf, TABLES } from './data.js?v=3';
+import * as C from './cloud.js?v=4';
+import { TITLE_DEFS, TIERS, tierOf, levelOf, TABLES } from './data.js?v=4';
 
 const KEY = 'alshilla.profile.v1';
 const fresh = () => ({
@@ -29,6 +29,7 @@ export async function flush() {
   clearTimeout(pushT);
   if (!C.ready()) return;
   const { cfg, tt, notes, ...rest } = P; // الألقاب والتنبيهات محلية فقط
+  try { await C.pushPublic({ username: P.username, name: P.name, flag: P.flag, avatar: P.avatar, lv: level(), tt: P.tt }); } catch (e) { }
   try { await C.push({ ...rest, cfg: { table: cfg.table, mode: cfg.mode, sound: cfg.sound, haptic: cfg.haptic, motion: cfg.motion, speed: cfg.speed, onboard: cfg.onboard, oneTap: !!cfg.oneTap } }); } catch (e) { }
 }
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });

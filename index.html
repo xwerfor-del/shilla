@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@700&family=IBM+Plex+Sans+Arabic:wght@400;500;700&family=Rubik:wght@700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=3">
+<link rel="stylesheet" href="app.css?v=4">
 </head>
 <body>
 <header class="top" id="top">
@@ -53,25 +53,25 @@
       <div class="seat s2" id="seat2"></div>
       <div class="seat s1" id="seat1"></div>
       <div class="seat s3" id="seat3"></div>
+      <div class="seat s0" id="seat0"></div>
       <div id="gtrick"></div>
       <div id="gboard" hidden></div>
       <div id="gpeek" hidden></div>
       <div id="gbub"></div>
     </div>
     <div id="gcoach" hidden></div>
-    <div id="ghand"></div>
-    <footer id="gme">
-      <span id="gmeav"></span><span class="mn"><b id="gmename"></b><small id="gmesc"></small></span>
+    <div id="gbar">
+      <button class="ib sm" id="greact" aria-label="ردود سريعة"><svg class="ic" viewBox="0 0 24 24"><path d="M4.5 5.5h15v10.5H10l-5.5 4.5z"/></svg></button>
       <span id="gstatus" hidden></span>
       <button id="gclaim" class="claim" hidden>افرش</button>
-      <button class="ib" id="ghint" hidden aria-label="تلميح"><svg class="ic" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg></button>
-      <button class="ib" id="greact" aria-label="ردود سريعة"><svg class="ic" viewBox="0 0 24 24"><path d="M4.5 5.5h15v10.5H10l-5.5 4.5z"/></svg></button>
-    </footer>
+      <button class="ib sm" id="ghint" hidden aria-label="تلميح"><svg class="ic" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg></button>
+    </div>
+    <div id="ghand"></div>
   </div>
 </div>
 
 <div id="sheet" class="sheet" hidden><div id="sheetPanel" class="sheet-panel" role="dialog" aria-modal="true"></div></div>
 <div id="toasts" class="toasts" aria-live="polite"></div>
-<script type="module" src="app.js?v=3"></script>
+<script type="module" src="app.js?v=4"></script>
 </body>
 </html>

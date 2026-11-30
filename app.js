@@ -575,7 +575,7 @@ function editProfile() {
         try { await S.flush(); await C.setUsername(un, P().username); P().username = un; }
         catch (err) { btn.disabled = false; $('#uerr').textContent = C.errMsg(err); return; }
       }
-      P().name = name; P().flag = flag; P().avatar = avatar; S.save(); closeSheet(); rerender(); toast('<b>انحفظ ملفك</b>');
+      P().name = name; P().flag = flag; P().avatar = avatar; P().cfg.idAt = Date.now(); S.save(); S.flush(); closeSheet(); rerender(); toast('<b>انحفظ ملفك</b>');
     } });
   pn.querySelector('#avfile').addEventListener('change', async ev => {
     const f = ev.target.files[0]; if (!f) return;

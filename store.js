@@ -30,27 +30,28 @@ export async function flush() {
   if (!C.ready()) return;
   const { cfg, tt, notes, ...rest } = P; // الألقاب والتنبيهات محلية فقط
   try { await C.pushPublic({ username: P.username, name: P.name, flag: P.flag, avatar: P.avatar, lv: level(), tt: P.tt, xp: P.xp, wk: P.wk || weekId(), wxp: weekXP(), lwk: P.lwk || '', lwxp: P.lwxp || 0, fr: P.cfg.frame || '' }); } catch (e) { }
-  try { await C.push({ ...rest, cfg: { table: cfg.table, mode: cfg.mode, sound: cfg.sound, haptic: cfg.haptic, motion: cfg.motion, speed: cfg.speed, onboard: cfg.onboard, tap2: !!cfg.tap2, cs: cfg.cs || 'classic', music: !!cfg.music, mvol: cfg.mvol ?? 35, svol: cfg.svol ?? 80, frame: cfg.frame || '' } }); } catch (e) { }
+  try { await C.push({ ...rest, cfg: { table: cfg.table, mode: cfg.mode, sound: cfg.sound, haptic: cfg.haptic, motion: cfg.motion, speed: cfg.speed, onboard: cfg.onboard, tap2: !!cfg.tap2, cs: cfg.cs || 'classic', music: !!cfg.music, mvol: cfg.mvol ?? 35, svol: cfg.svol ?? 80, frame: cfg.frame || '', idAt: cfg.idAt || 0 } }); } catch (e) { }
 }
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
 
 // عند دخول مستخدم: نأخذ نسخة السحابة إن وُجدت، وإلا نرفع النسخة المحلية
+const ID = ['name', 'username', 'avatar', 'flag'];
 export async function syncFromCloud() {
   if (!C.ready()) return;
   try {
     const d = await C.pull();
     if (d && d.v === 1) {
       // التقدّم ما بيرجع لورا: النسخة اللي فيها خبرة أكتر هي الصح. وإذا متساويين، الأحدث.
-      // هيك جهاز جديد فاضي ما بيمسح حسابك أبداً
-      const lx = P.xp || 0, cx = d.xp || 0;
-      if (cx > lx || (cx === lx && (d.updatedAt || 0) >= (P.updatedAt || 0) - 1000)) {
-        const keep = { tt: P.tt, notes: P.notes }; P = merge(fresh(), d); P.notes = keep.notes || []; P.tt = {}; for (const x of titles()) P.tt[x.id] = x.tier;
-        for (const k of ['username', 'name', 'avatar']) if (!P[k] && keep[k]) P[k] = keep[k];
-        save(false);
-      } else {
-        for (const k of ['username', 'name', 'avatar', 'flag']) if (!P[k] && d[k]) P[k] = d[k]; // الهوية من السحابة إذا ناقصة هون
-        save(false); await flush();
-      }
+      // والاسم والصورة واليوزر: آخر تعديل بيمشي، من أي جهاز كان
+      const lx = P.xp || 0, cx = d.xp || 0, li = P.cfg.idAt || 0, ci = (d.cfg && d.cfg.idAt) || 0;
+      const lid = Object.fromEntries(ID.map(k => [k, P[k]])), cid = Object.fromEntries(ID.map(k => [k, d[k]]));
+      const useCloud = cx > lx || (cx === lx && (d.updatedAt || 0) >= (P.updatedAt || 0) - 1000);
+      if (useCloud) { const keep = { tt: P.tt, notes: P.notes }; P = merge(fresh(), d); P.notes = keep.notes || []; P.tt = {}; for (const x of titles()) P.tt[x.id] = x.tier; }
+      const idSrc = li > ci ? lid : ci > li ? cid : (useCloud ? cid : lid), other = idSrc === lid ? cid : lid;
+      for (const k of ID) P[k] = idSrc[k] || other[k] || P[k] || '';
+      P.cfg.idAt = Math.max(li, ci);
+      save(false);
+      if (!useCloud || idSrc === lid) await flush();
     } else await flush();
   } catch (e) { }
 }

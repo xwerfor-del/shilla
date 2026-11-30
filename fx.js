@@ -1,5 +1,5 @@
 // الشلّة — الصوت والاهتزاز والحركة
-import { suit, rank, RL, SU, cname } from './engine.js?v=7';
+import { suit, rank, RL, SU, cname, flags, KH, isQ } from './engine.js?v=7';
 
 export const fxCfg = { sound: true, haptic: true, motion: true, speed: 'normal', svol: 80, music: false, mvol: 35 };
 export const reduced = () => !fxCfg.motion || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -44,6 +44,9 @@ const SFX = {
   win: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, .55, .06, i * .12, 'sine')),
   pop: () => tone(880, .07, .03, 0, 'sine'),
   tap: () => tone(520, .04, .02, 0, 'sine'),
+  boom: () => { tone(78, .55, .5, 0, 'sine'); tone(52, .7, .35, .04, 'sine'); soft(.45, 380, .4); },
+  thud: () => { tone(150, .25, .22, 0, 'sine'); soft(.18, 700, .18); },
+  gold: () => [1319, 1760, 2093].forEach((f, i) => tone(f, .3, .035, i * .07, 'sine')),
 };
 export function sfx(n) { if (!fxCfg.sound) return; try { SFX[n](); } catch (e) { } }
 export function buzz(ms) { if (!fxCfg.haptic) return; try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { } }
@@ -241,3 +244,27 @@ document.addEventListener('visibilitychange', () => { if (!AC) return; if (docum
 
 // للملصقات: مخرج الصوت حسب إعدادات المؤثرات
 export function audioOut() { if (!fxCfg.sound) return null; try { const a = ac(); return { ctx: a, dest: SG }; } catch (e) { return null; } }
+
+/* ---------- لحظات قوية: أكل الشايب أو البنت ---------- */
+function seatPt(v) {
+  const tb = document.getElementById('gtable'), av = document.querySelector('#seat' + v + ' .av'); if (!tb || !av) return null;
+  const T = tb.getBoundingClientRect(), r = av.getBoundingClientRect();
+  return { x: r.left - T.left + r.width / 2, y: r.top - T.top + r.height / 2, h: r.height, top: r.top - T.top < 60 };
+}
+function fxDiv(cls, p, html = '') { const d = document.createElement('div'); d.className = cls; d.style.left = p.x + 'px'; d.style.top = p.y + 'px'; d.innerHTML = html; document.getElementById('gbub').appendChild(d); return d; }
+export function trickMoment(trick, W, ct, dbl, toV, team, me) {
+  const f = flags(ct); if (!f || !trick) return;
+  const kh = f.k ? trick.find(x => x.c === KH) : null, qs = f.q ? trick.filter(x => isQ(x.c)) : [];
+  if (!kh && !qs.length) return;
+  const isK = !!kh, d = isK ? dbl && dbl[KH] != null : qs.some(x => dbl && dbl[x.c] != null);
+  const ours = p => me != null && (p === me || (team && p === (me + 2) % 4));
+  const p = seatPt(toV(W)); if (!p) return;
+  const strong = isK || d, txt = (W === me ? 'أكلت ' : 'أكل ') + (isK ? 'الشايب' : qs.length > 1 ? qs.length + ' بنات' : 'بنت') + (d ? (isK ? ' مدبّل! ×2' : ' مدبّلة! ×2') : '!');
+  const fl = fxDiv('mflash ' + (isK ? 'k' : 'q') + (d ? ' d' : ''), p); setTimeout(() => fl.remove(), 900);
+  const lb = fxDiv('mlabel ' + (isK ? 'k' : 'q'), { x: p.x, y: p.top ? p.y + p.h / 2 + 34 : p.y - p.h / 2 - 22 }, txt); setTimeout(() => lb.remove(), 1900);
+  { const W2 = document.getElementById('gtable').clientWidth, w = lb.offsetWidth; lb.style.left = Math.min(Math.max(p.x, w / 2 + 6), W2 - w / 2 - 6) + 'px'; }
+  if (!reduced()) { const tb = document.getElementById('gtable'), a = isK ? 8 : d ? 4 : 0; if (a) tb.animate([0, 1, 2, 3, 4, 5].map(i => ({ transform: `translate(${i % 2 ? a : -a}px,${i % 3 ? a / 2 : -a / 2}px)` })).concat([{ transform: 'none' }]), { duration: isK ? 420 : 260 }); }
+  sfx(strong ? 'boom' : 'thud'); buzz(isK ? [45, 40, 70] : d ? 40 : 18);
+  // إذا إنت أو شريكك طعميتوا الخصم: لمعة ذهبية عندكم
+  if (!ours(W)) for (const x of (isK ? [kh] : qs)) if (ours(x.p)) { const q = seatPt(toV(x.p)); if (q) { const g = fxDiv('mgold', q, '<i></i><i></i><i></i><i></i><i></i><i></i>'); setTimeout(() => g.remove(), 1100); setTimeout(() => sfx('gold'), 250); } }
+}

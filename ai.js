@@ -1,5 +1,5 @@
 // الشلّة — عقل البوتات: ذاكرة كاملة + استنتاج القطع + محاكاة آلاف الاحتمالات (PIMC)
-import * as E from './engine.js?v=5';
+import * as E from './engine.js?v=6';
 const { suit, rank, cid, KH, isQ, legal, penParts, trickWinner, partner } = E;
 
 /* ---------- المعرفة العامة: ما لا يملكه كل لاعب (من القطع والباس) ---------- */

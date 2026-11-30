@@ -1,13 +1,13 @@
 // الشلّة — الملف الشخصي: يُحفظ على الجهاز دائماً، ويُزامَن مع Firebase عند توفره
-import * as C from './cloud.js?v=5';
-import { TITLE_DEFS, TIERS, tierOf, levelOf, TABLES } from './data.js?v=5';
+import * as C from './cloud.js?v=6';
+import { TITLE_DEFS, TIERS, tierOf, levelOf, TABLES } from './data.js?v=6';
 
 const KEY = 'alshilla.profile.v1';
 const fresh = () => ({
   v: 1, name: '', username: '', flag: 'SY', avatar: '', xp: 0,
   stats: { games: 0, wins: 0, deals: 0, claims: 0, dumpK: 0, dumpQ: 0, trixFirst: 0, dblWin: 0, cleanL: 0, dailyN: 0, best: 0, modes: {} },
   tt: {}, notes: [], ach: {}, wk: '', wxp: 0, ostats: { g: 0, w: 0 }, best: 0, done: {}, drills: {}, daily: {}, rank: {},
-  cfg: { sound: true, haptic: true, motion: true, speed: 'normal', table: 'sand', mode: 'trix-solo', onboard: false, oneTap: false },
+  cfg: { sound: true, haptic: true, motion: true, speed: 'normal', table: 'sand', mode: 'trix-solo', onboard: false, tap2: false, cs: 'classic' },
   updatedAt: 0,
 });
 export let P = load();
@@ -30,7 +30,7 @@ export async function flush() {
   if (!C.ready()) return;
   const { cfg, tt, notes, ...rest } = P; // الألقاب والتنبيهات محلية فقط
   try { await C.pushPublic({ username: P.username, name: P.name, flag: P.flag, avatar: P.avatar, lv: level(), tt: P.tt, xp: P.xp, wk: P.wk || weekId(), wxp: weekXP() }); } catch (e) { }
-  try { await C.push({ ...rest, cfg: { table: cfg.table, mode: cfg.mode, sound: cfg.sound, haptic: cfg.haptic, motion: cfg.motion, speed: cfg.speed, onboard: cfg.onboard, oneTap: !!cfg.oneTap } }); } catch (e) { }
+  try { await C.push({ ...rest, cfg: { table: cfg.table, mode: cfg.mode, sound: cfg.sound, haptic: cfg.haptic, motion: cfg.motion, speed: cfg.speed, onboard: cfg.onboard, tap2: !!cfg.tap2, cs: cfg.cs || 'classic' } }); } catch (e) { }
 }
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
 

@@ -1,9 +1,9 @@
 // الشلّة — واجهة التفكير: عامل خلفي إن توفر، وإلا على نفس الصفحة
-import * as A from './ai.js?v=5';
-import * as E from './engine.js?v=5';
+import * as A from './ai.js?v=6';
+import * as E from './engine.js?v=6';
 let W = null, n = 0; const wait = new Map();
 try {
-  W = new Worker('bot-worker.js?v=5', { type: 'module' });
+  W = new Worker('bot-worker.js?v=6', { type: 'module' });
   W.onmessage = e => { const f = wait.get(e.data.id); if (!f) return; wait.delete(e.data.id); e.data.err ? f.rej(new Error(e.data.err)) : f.res(e.data.r); };
   W.onerror = () => { W = null; for (const [, f] of wait) f.rej(new Error('worker')); wait.clear(); };
 } catch (e) { W = null; }

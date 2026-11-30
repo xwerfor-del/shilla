@@ -1,19 +1,20 @@
 // الشلّة — الصفحات والحساب والتشغيل
-import * as E from './engine.js?v=5';
-import * as S from './store.js?v=5';
-import * as C from './cloud.js?v=5';
-import * as Game from './game.js?v=5';
-import * as Online from './online.js?v=5';
-import * as N from './net.js?v=5';
-import { TABLES, MODES, LESSONS, DRILLS, FLAGS, flagHTML, xpFor, MAX_LV, BANNED, TIERS, TITLE_DEFS } from './data.js?v=5';
-import { fxCfg, sfx, buzz, unlockAudio, cardHTML } from './fx.js?v=5';
-import { $, $$, esc, fmt, sheet, closeSheet, sheetOpen, toast, avatarHTML, ic } from './ui.js?v=5';
+import * as E from './engine.js?v=6';
+import * as S from './store.js?v=6';
+import * as C from './cloud.js?v=6';
+import * as Game from './game.js?v=6';
+import * as Online from './online.js?v=6';
+import * as N from './net.js?v=6';
+import * as Pick from './pick.js?v=6';
+import { TABLES, MODES, LESSONS, DRILLS, FLAGS, flagHTML, xpFor, MAX_LV, BANNED, TIERS, TITLE_DEFS } from './data.js?v=6';
+import { fxCfg, sfx, buzz, unlockAudio, cardHTML } from './fx.js?v=6';
+import { $, $$, esc, fmt, sheet, closeSheet, sheetOpen, toast, avatarHTML, ic } from './ui.js?v=6';
 
 const P = () => S.P;
 let cloudState = 'loading'; // loading | on | off
 
 /* ================= التشغيل ================= */
-function applyCfg() { Object.assign(fxCfg, { sound: P().cfg.sound, haptic: P().cfg.haptic, motion: P().cfg.motion, speed: P().cfg.speed }); }
+function applyCfg() { Object.assign(fxCfg, { sound: P().cfg.sound, haptic: P().cfg.haptic, motion: P().cfg.motion, speed: P().cfg.speed }); document.body.classList.toggle('cs-lux', P().cfg.cs === 'lux'); document.body.classList.toggle('cs-classic', P().cfg.cs !== 'lux'); }
 S.onNotify((kind, v) => {
   if (kind === 'level') { toast(`<b>مستوى ${v}!</b> كمّل هيك`); sfx('chime'); }
   if (kind === 'table') toast(`<b>انفتحت طاولة جديدة:</b> ${v.name}`);
@@ -398,13 +399,15 @@ function renderProfile() {
     <div class="cd acct">${acct}</div>
     <h2 class="sh">الإعدادات</h2>
     <div class="cd grp"><h4>الصوت والاهتزاز</h4>${sw('sound', 'الأصوات')}${sw('haptic', 'الاهتزاز')}</div>
-    <div class="cd grp"><h4>اللعب</h4>${sw('oneTap', 'رمي الورقة بضغطة وحدة', 'إذا مطفي: ضغطة بترفع الورقة والتانية بترميها')}${sw('motion', 'الحركة والمؤثرات')}${speedRow()}</div>
+    <div class="cd grp"><h4>اللعب</h4>${csRow()}${sw('tap2', 'تأكيد قبل الرمي', 'ضغطة بترفع الورقة والتانية بترميها. ودايماً فيك تسحبها لفوق')}${sw('motion', 'الحركة والمؤثرات')}${speedRow()}</div>
     <div class="cd grp">${C.social() ? `<button class="rowx" data-a="blocked"><b>المحظورين</b>${ic('chev', 'go')}</button>` : ''}<button class="rowx" data-a="rules"><b>القوانين</b>${ic('chev', 'go')}</button><button class="rowx" data-a="privacy"><b>سياسة الخصوصية</b>${ic('chev', 'go')}</button>${cloudState === 'on' ? `<button class="rowx danger" data-acc="delete"><b>حذف حسابي نهائياً</b>${ic('chev', 'go')}</button>` : ''}</div>`;
 }
+// شكل الكروت: كلاسيك أو فخم
+const csRow = () => `<div class="rowx csrow"><b>شكل الكروت</b><div class="cs-opts">${[['classic', 'كلاسيك'], ['lux', 'فخم']].map(([k, t]) => `<button class="cs-o ${k}" data-cs="${k}" aria-pressed="${(P().cfg.cs || 'classic') === k}"><span class="cs-prev">${cardHTML(51 - 1)}</span><small>${t}</small></button>`).join('')}</div></div>`;
 const speedRow = () => `<div class="rowx"><b>سرعة البوتات</b><div class="seg">${[['slow', 'هادية'], ['normal', 'عادية'], ['fast', 'سريعة']].map(([v, l]) => `<button data-speed="${v}" aria-pressed="${P().cfg.speed === v}">${l}</button>`).join('')}</div></div>`;
 function settingsHTML() {
   const sw = (k, label) => `<div class="rowx"><b>${label}</b><button class="sw" role="switch" data-sw="${k}" aria-checked="${!!P().cfg[k]}" aria-label="${label}"></button></div>`;
-  return sw('sound', 'الأصوات') + sw('haptic', 'الاهتزاز') + sw('oneTap', 'رمي بضغطة وحدة') + sw('motion', 'الحركة والمؤثرات') + speedRow();
+  return csRow() + sw('sound', 'الأصوات') + sw('haptic', 'الاهتزاز') + sw('tap2', 'تأكيد قبل الرمي') + sw('motion', 'الحركة والمؤثرات') + speedRow();
 }
 
 /* ================= التنبيهات ================= */
@@ -538,8 +541,9 @@ document.addEventListener('click', e => {
   unlockAudio();
   const t = e.target;
   // المباراة
+  if (t.closest('#gpick')) return Pick.pickClick(e);
   if (Online.active() && !t.closest('#sheet')) {
-    const oc = t.closest('#ghand .card'); if (oc) return Online.tapCard(+oc.dataset.c);
+    const oc = t.closest('#ghand .card'); if (oc) { if (!Online.justDragged()) Online.tapCard(+oc.dataset.c); return; }
     if (t.closest('#gmenu')) return Online.menu(`<div class="cd grp" style="margin-top:8px">${settingsHTML()}</div>`);
     if (t.closest('#gscorebtn')) return Online.scores();
     if (t.closest('#gclaim')) return Online.claim();
@@ -555,6 +559,7 @@ document.addEventListener('click', e => {
   if (t.closest('#greact') || t.closest('[data-seat]')) return Game.showReactions();
   // الإعدادات (في كل مكان)
   const sw = t.closest('[data-sw]'); if (sw) { const k = sw.dataset.sw; P().cfg[k] = !P().cfg[k]; sw.setAttribute('aria-checked', P().cfg[k]); applyCfg(); S.save(); buzz(5); return; }
+  const cs = t.closest('[data-cs]'); if (cs) { P().cfg.cs = cs.dataset.cs; applyCfg(); S.save(); $$('[data-cs]').forEach(b => b.setAttribute('aria-pressed', b.dataset.cs === P().cfg.cs)); buzz(5); return; }
   const sp = t.closest('[data-speed]'); if (sp) { P().cfg.speed = sp.dataset.speed; $$('[data-speed]').forEach(b => b.setAttribute('aria-pressed', b === sp)); applyCfg(); S.save(); return; }
   if (sheetOpen() && t.closest('#sheet')) return;
   if (t.closest('#bell')) return showNotes();

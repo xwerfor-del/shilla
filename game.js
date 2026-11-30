@@ -1,11 +1,13 @@
 // الشلّة — المباراة: التحكم والعرض والحركة
-import * as E from './engine.js?v=5';
-import * as A from './ai.js?v=5';
-import { PERSONAS, BOT_IDS, TABLES, MODES, REACTIONS } from './data.js?v=5';
-import * as S from './store.js?v=5';
-import { fxCfg, sfx, buzz, cardHTML, backHTML, flyFrom, flyTo, ghost, rectOf, wait, K, reduced, confetti, countUp, ambient } from './fx.js?v=5';
-import { $, $$, esc, fmt, sheet, closeSheet, toast, avatarHTML } from './ui.js?v=5';
-import { think } from './think.js?v=5';
+import * as E from './engine.js?v=6';
+import * as A from './ai.js?v=6';
+import { PERSONAS, BOT_IDS, TABLES, MODES, REACTIONS } from './data.js?v=6';
+import * as S from './store.js?v=6';
+import { fxCfg, sfx, buzz, cardHTML, backHTML, flyFrom, flyTo, ghost, rectOf, wait, K, reduced, confetti, countUp, ambient } from './fx.js?v=6';
+import { boardHTML, layoutBoard } from './fx.js?v=6';
+import { $, $$, esc, fmt, sheet, closeSheet, toast, avatarHTML } from './ui.js?v=6';
+import { think } from './think.js?v=6';
+import { showPick, hidePick, chooserHTML, doubleHTML } from './pick.js?v=6';
 
 const SNAP = 'alshilla.game.v1';
 const HAND_ORDER = [1, 0, 3, 2]; // كبة، بستوني، ديناري، سباتي: أحمر، أسود، أحمر، أسود
@@ -69,7 +71,8 @@ function openScreen() {
   $('#gcoach').hidden = !G.coach;
   renderSeats(); renderMe(); renderHud(); renderScore(); setClaim(false);
 }
-export function closeScreen() { document.body.classList.remove('ingame'); $('#game').hidden = true; }
+export function closeScreen() {
+  hidePick(); document.body.classList.remove('ingame'); $('#game').hidden = true; }
 function renderAll() {
   renderSeats(); renderMe(); renderHud(); renderScore(); renderHand(false); renderCenter();
 }
@@ -155,7 +158,7 @@ export function tapCard(c) {
   const el = $(`#ghand [data-c="${c}"]`);
   if (G.busy || G.st.turn !== 0) { if (el) { G.sel = G.sel === c ? null : c; markLegal(); } return; }
   if (!E.legal(G.st, 0).includes(c)) { buzz(25); sfx('bad'); if (el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); } flash(whyIllegal(c)); return; }
-  if (S.P.cfg.oneTap || G.sel === c) return humanPlay(c);
+  if (!S.P.cfg.tap2 || G.sel === c) return humanPlay(c);
   G.sel = c; buzz(6); sfx('pop'); markLegal();
 }
 let flashT = 0;
@@ -180,15 +183,7 @@ function renderCenter() {
   if (G.st.ct === 'trix') { bd.hidden = false; renderBoard(); }
   else { bd.hidden = true; for (const x of G.st.trick) tr.insertAdjacentHTML('beforeend', `<div class="tc p${x.p}">${cardHTML(x.c, G.st.dbl[x.c] != null ? 'dblg' : '')}</div>`); }
 }
-function renderBoard() {
-  const bd = $('#gboard');
-  bd.innerHTML = HAND_ORDER.map(s => {
-    const b = G.st.board[s]; let h = '';
-    if (!b) h = `<span class="slot ${s % 2 ? 'red' : ''}">${E.SU[s]}</span>`;
-    else for (let r = b.lo; r <= b.hi; r++) h += cardHTML(E.cid(s, r));
-    return `<div class="brow" data-s="${s}">${h}</div>`;
-  }).join('');
-}
+function renderBoard() { $('#gboard').innerHTML = boardHTML(G.st.board, HAND_ORDER); layoutBoard(); }
 // الورقة الرابحة هلق بتضوي، وبالشراكة إذا كانت لشريكك بتضوي أخضر
 function markLead(t) {
   if (!t || !t.length) return; const w = E.trickWinner(t), els = $('#gtrick').children;
@@ -253,14 +248,11 @@ async function showChooser() {
   const all = E.CONTRACTS[G.variant], avail = all.filter(c => !G.used[0].includes(c)), t = G.tok;
   let rec = null;
   if (G.coach && avail.length > 1) { rec = (await think('contract', { hand: G.hands[0], avail, owner: 0, team: G.team, opts: { samples: 20 } })).ranked; if (!G || G.tok !== t) return; }
-  sheet(`<div class="chz"><h2>مملكتك · اختار التسماية</h2>${bigHand()}
-    <div class="cgrid">${all.map(ct => { const used = !avail.includes(ct), r = rec && rec[0].ct === ct;
-      return `<button class="cbtn ${r ? 'rec' : ''}" data-ct="${ct}" ${used ? 'disabled' : ''}><i class="ci ${ct}">${CICON[ct]}</i><b>${E.CNAME[ct]}</b><small>${used ? 'لعبتها ✓' : G.coach ? esc(A.contractWhy(G.hands[0], ct)) : CDESC[ct]}</small>${r ? '<em>اقتراح المدرب</em>' : ''}</button>`; }).join('')}</div></div>`,
-    { dismiss: false, cls: 'compact', onClick: e => {
-      const b = e.target.closest('[data-ct]'); if (!b || b.disabled) return; const ct = b.dataset.ct;
-      if (rec) { const best = rec[0], me = rec.find(r => r.ct === ct), d = best.v - me.v; decide(d <= 8 ? 'great' : d <= 25 ? 'ok' : 'bad', 'اخترت ' + E.CNAME[ct], A.contractWhy(G.hands[0], ct), d <= 8 ? '' : 'الأنسب: ' + E.CNAME[best.ct]); }
-      buzz(8); closeSheet(); startContract(ct);
-    } });
+  showPick(chooserHTML({ title: 'مملكتك · اختار التسماية', all, used: G.used[0], CNAME: E.CNAME, CICON, CDESC, rec: rec && rec[0].ct, why: G.coach ? ct => A.contractWhy(G.hands[0], ct) : null }), e => {
+    const b = e.target.closest('[data-ct]'); if (!b || b.disabled) return; const ct = b.dataset.ct;
+    if (rec) { const best = rec[0], me = rec.find(r => r.ct === ct), d = best.v - me.v; decide(d <= 8 ? 'great' : d <= 25 ? 'ok' : 'bad', 'اخترت ' + E.CNAME[ct], A.contractWhy(G.hands[0], ct), d <= 8 ? '' : 'الأنسب: ' + E.CNAME[best.ct]); }
+    buzz(8); hidePick(); startContract(ct);
+  });
 }
 // إيدك كبيرة جوّا شاشات الاختيار والتدبيل
 function bigHand(markable = [], on = {}) {
@@ -291,16 +283,14 @@ async function startContract(ct) {
 async function showDouble() {
   const ct = G.st.ct, mine = E.doubleCards(ct).filter(c => G.st.hands[0].includes(c)), pk = {}, t = G.tok;
   let adv = null; if (G.coach) { adv = await think('double', { st: G.st, p: 0, cards: mine, opts: { samples: 24 } }); if (!G || G.tok !== t) return; }
-  const tip = adv ? `<p class="note">المدرب: ${adv.map(a => (a.yes ? 'دبّل ' : 'لا تدبّل ') + E.RL(E.rank(a.c)) + E.SU[E.suit(a.c)]).join(' · ')}</p>` : '';
-  const draw = () => { $('#dblbox').innerHTML = bigHand(mine, pk); };
-  sheet(`<h2>بتدبّل؟</h2>${tip}<div id="dblbox"></div><button class="btn wide" data-go="1">جاهز</button>`, { dismiss: false, cls: 'compact', onClick: e => {
-      const b = e.target.closest('[data-dc]');
-      if (b) { const c = +b.dataset.dc; pk[c] = !pk[c]; draw(); sfx('pop'); buzz(8); return; }
-      if (!e.target.closest('[data-go]')) return;
-      for (const c of mine) if (pk[c]) G.st.dbl[c] = 0;
-      if (adv) { const wrong = adv.filter(a => !!pk[a.c] !== a.yes); decide(wrong.length ? 'ok' : 'great', 'قرار التدبيل', wrong.length ? 'المدرب كان رح يختار غير هيك' : 'قرار سليم', ''); }
-      closeSheet(); afterDouble();
-    } });
+  const tip = adv ? 'المدرب: ' + adv.map(a => (a.yes ? 'دبّل ' : 'لا تدبّل ') + E.RL(E.rank(a.c)) + E.SU[E.suit(a.c)]).join(' · ') : '';
+  const draw = () => showPick(doubleHTML(mine, pk, tip), e => {
+    const b = e.target.closest('[data-dc]'); if (b) { const c = +b.dataset.dc; pk[c] = !pk[c]; sfx('pop'); buzz(8); draw(); return; }
+    if (!e.target.closest('[data-go]')) return;
+    for (const c of mine) if (pk[c]) G.st.dbl[c] = 0;
+    if (adv) { const wrong = adv.filter(a => !!pk[a.c] !== a.yes); decide(wrong.length ? 'ok' : 'great', 'قرار التدبيل', wrong.length ? 'المدرب كان رح يختار غير هيك' : 'قرار سليم', ''); }
+    hidePick(); afterDouble();
+  });
   draw();
 }
 function afterDouble() {
@@ -556,7 +546,7 @@ function showLast() {
   const lt = G.st.last; if (!lt) return;
   sheet(`<h2>آخر لطشة</h2><div class="lastt">${lt.t.map(x => `<div>${cardHTML(x.c)}<span>${esc(pName(x.p))}</span></div>`).join('')}</div><p>أكلها <b>${esc(pName(lt.w))}</b></p>`, { cls: 'compact' });
 }
-addEventListener('resize', () => { if (G) layoutHand(); });
+addEventListener('resize', () => { if (G) { layoutHand(); if (G.st && G.st.ct === 'trix') layoutBoard(); } });
 bindDrag();
 // ضغطة مطوّلة على وسط الطاولة: تشوف آخر لطشة
 (() => {

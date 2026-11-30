@@ -1,14 +1,15 @@
 // الشلّة — اللعب الأونلاين
 // صاحب الغرفة هو "المرجع": جهازه بيوزّع وبيشغّل البوتات وبيتحقق من الحركات بالخلفية.
 // كل لاعب بيوصله ورقه هو بس، وبيشوف الطاولة من حالة عامة بينشرها المرجع.
-import * as E from './engine.js?v=5';
-import * as A from './ai.js?v=5';
-import * as N from './net.js?v=5';
-import * as S from './store.js?v=5';
-import { think } from './think.js?v=5';
-import { PERSONAS, BOT_IDS, MODES, TABLES, REACTIONS } from './data.js?v=5';
-import { sfx, buzz, cardHTML, flyFrom, flyTo, rectOf, ambient, confetti, countUp, fxCfg, K } from './fx.js?v=5';
-import { $, $$, esc, fmt, sheet, closeSheet, toast, avatarHTML } from './ui.js?v=5';
+import * as E from './engine.js?v=6';
+import * as A from './ai.js?v=6';
+import * as N from './net.js?v=6';
+import * as S from './store.js?v=6';
+import { think } from './think.js?v=6';
+import { showPick, hidePick, chooserHTML, doubleHTML } from './pick.js?v=6';
+import { PERSONAS, BOT_IDS, MODES, TABLES, REACTIONS } from './data.js?v=6';
+import { sfx, buzz, cardHTML, flyFrom, flyTo, rectOf, ambient, confetti, countUp, fxCfg, K, boardHTML, layoutBoard } from './fx.js?v=6';
+import { $, $$, esc, fmt, sheet, closeSheet, toast, avatarHTML } from './ui.js?v=6';
 
 let R = null;                 // الجلسة الحالية بالغرفة
 let hooks = { onExit() { }, friends: () => [], invite() { }, rules() { } };
@@ -41,6 +42,7 @@ export async function createRoom({ mode, pub = false, qp = false }) {
   await N.set(`rooms/${rid}/seats/0`, mySeatObj());
   if (pub) await N.set(`lobby/${rid}`, { m: mode, n: (P().name || '').slice(0, 20), f: 3, at: N.now(), qp: !!qp });
   await enter(rid, 0);
+  if (!pub) setTimeout(() => R && R.meta?.st === 'wait' && inviteSheet(), 700); // الغرفة الخاصة: قائمة الأصدقاء بتطلع لحالها
   return rid;
 }
 export async function joinRoom(code, { quiet = false } = {}) {
@@ -84,7 +86,12 @@ async function enter(rid, seat) {
   sub(N.on(room('seats'), onSeats));
   sub(N.on(room('pres'), onPres));
   sub(N.on(room('pub'), v => v && v.j && enqueue(JSON.parse(v.j))));
-  sub(N.on(room('hand/' + R.me), v => { if (!R) return; R.hand = v ? JSON.parse(v) : []; if (!R.busy) { renderHand(); markLegal(); } }));
+  sub(N.on(room('hand/' + R.me), v => {
+    if (!R) return; R.hand = v ? JSON.parse(v) : [];
+    if (!R.busy) { renderHand(); markLegal(); }
+    // الورق وصل بعد ما انفتحت شاشة الاختيار أو التدبيل؟ منعيد فتحها بالورق
+    if (R.hand.length && R.sheetHandN === 0 && R.pub && (R.pub.phase === 'choose' || R.pub.phase === 'double')) { R.sheetKey = ''; phaseSheets(); }
+  }));
   sub(N.onAdded(room('rx'), (k, v) => { if (R && v && v.at > N.now() - 4000) bubble(vp(v.s), v.t); }));
   R.tick = setInterval(tick, 1000);
 }
@@ -174,7 +181,7 @@ function openScreen() {
   $('#gcoach').hidden = true; $('#ghint').hidden = true; $('#gclaim').hidden = true; $('#gstatus').hidden = true;
   $('#game').classList.add('online');
 }
-function closeScreen() { $('#game').hidden = true; $('#game').classList.remove('online'); document.body.classList.remove('ingame'); $('#gfx').innerHTML = ''; }
+function closeScreen() { hidePick(); $('#game').hidden = true; $('#game').classList.remove('online'); document.body.classList.remove('ingame'); $('#gfx').innerHTML = ''; }
 
 function renderHud() {
   if (!R) return;
@@ -202,7 +209,7 @@ function renderSeats() {
     const s = abs(v), x = R.seats[s], el = $('#seat' + v);
     const us = (s - R.seat + 4) % 2 === 0;
     el.classList.toggle('us', tm && us); el.classList.toggle('them', tm && !us); el.classList.toggle('team', tm);
-    if (!x) { el.innerHTML = `<button class="av empty" data-seat="${v}" aria-label="كرسي فاضي"><span class="plus">＋</span></button><div class="meta"><div class="pill">${wait ? 'فاضي' : ''}</div></div><div class="tags"></div>`; el.classList.add('vacant'); continue; }
+    if (!x) { el.innerHTML = `<button class="av empty" data-seat="${v}" aria-label="كرسي فاضي"><span class="plus">＋</span></button><div class="meta"><div class="pill">${wait ? 'ادعُ' : ''}</div></div><div class="tags"></div>`; el.classList.add('vacant'); continue; }
     el.classList.remove('vacant');
     const nm = sName(s), off = x.u && !R.pres[x.u] && x.u !== R.me;
     el.innerHTML = `<button class="av ${off ? 'off' : ''}" data-seat="${v}" aria-label="${esc(nm)}">${avatarHTML(sAv(s), nm[0])}<svg class="ring" viewBox="0 0 60 60"><circle cx="30" cy="30" r="27"/></svg><span class="cnt"></span>${x.b ? '<i class="botb">بوت</i>' : ''}${R.meta?.host === x.u ? '<i class="hostb">♛</i>' : ''}</button><div class="meta"><div class="pill">${esc(nm)}</div>${tm && s === (R.seat + 2) % 4 ? '<div class="mate-l">شريكك</div>' : ''}<div class="sc"></div></div><div class="tags"></div>`;
@@ -227,13 +234,7 @@ function renderCenter() {
   if (p.ct === 'trix') { bd.hidden = false; renderBoard(); }
   else { bd.hidden = true; for (const x of p.trick || []) tr.insertAdjacentHTML('beforeend', `<div class="tc p${vp(x.p)}">${cardHTML(x.c, p.dbl && p.dbl[x.c] != null ? 'dblg' : '')}</div>`); markLead(p.trick); }
 }
-function renderBoard() {
-  $('#gboard').innerHTML = [1, 0, 3, 2].map(s => {
-    const b = R.pub.board[s]; let h = '';
-    if (!b) h = `<span class="slot ${s % 2 ? 'red' : ''}">${E.SU[s]}</span>`; else for (let r = b.lo; r <= b.hi; r++) h += cardHTML(E.cid(s, r));
-    return `<div class="brow" data-s="${s}">${h}</div>`;
-  }).join('');
-}
+function renderBoard() { $('#gboard').innerHTML = boardHTML(R.pub.board); layoutBoard(); }
 function markLead(t) {
   if (!t || !t.length) return; const w = E.trickWinner(t), els = $('#gtrick').children, mate = (R.seat + 2) % 4;
   [...els].forEach((el, i) => { const x = t[i]; el.classList.toggle('lead', !!x && x.p === w.p); el.classList.toggle('mate', !!x && x.p === w.p && !!R.pub?.team && (w.p === mate)); });
@@ -272,7 +273,7 @@ function renderBar() {
     const n = Object.values(R.seats).filter(Boolean).length;
     if (R.host) { setStatus(''); bar.insertAdjacentHTML('beforeend', `<button class="btn obtn" data-on="start">${n < 4 ? 'ابدأ (البوتات بتعبي الفاضي)' : 'ابدأ'}</button>`); }
     else setStatus(R.meta.qp ? 'عم ندوّر على لاعبين…' : 'ناطرين صاحب الغرفة يبدأ');
-    bar.insertAdjacentHTML('beforeend', `<button class="btn ghost obtn sm2" data-on="share">مشاركة</button>`);
+    bar.insertAdjacentHTML('beforeend', `<button class="btn ghost obtn sm2" data-on="invite">ادعُ أصدقاء</button>`);
     return;
   }
   if (!p) return setStatus('');
@@ -326,8 +327,8 @@ async function animate(prev, p) {
       if (s === R.seat) { R.hand = R.hand.filter(c => c !== ev.c); renderHand(); }
       return wait(260);
     }
-    const tc = document.createElement('div'); tc.className = 'tc p' + vp(s); tc.innerHTML = cardHTML(ev.c, p.dbl && p.dbl[ev.c] != null ? 'dblg' : '');
-    $('#gtrick').appendChild(tc); sfx('card'); flyFrom(tc.firstElementChild, from, { rot: vp(s) === 1 ? -25 : vp(s) === 3 ? 25 : 0 });
+    if (s === R.seat && R.opt && R.opt.c === ev.c && R.opt.el.isConnected) R.opt = null; // طارت قبل
+    else { const tc = document.createElement('div'); tc.className = 'tc p' + vp(s); tc.innerHTML = cardHTML(ev.c, p.dbl && p.dbl[ev.c] != null ? 'dblg' : ''); $('#gtrick').appendChild(tc); sfx('card'); flyFrom(tc.firstElementChild, from, { rot: vp(s) === 1 ? -25 : vp(s) === 3 ? 25 : 0 }); }
     if (s === R.seat) { R.hand = R.hand.filter(c => c !== ev.c); renderHand(); }
     const tr = ev.trick || p.trick; markLead(tr);
     if (!ev.trick) return wait(200);
@@ -384,10 +385,11 @@ function phaseSheets() {
   const p = R.pub; if (!p) return;
   const key = p.gid + ':' + p.dealNo + ':' + p.phase + ':' + (p.phase === 'double' ? !!(p.pend && p.pend[R.seat]) : '') + (p.phase === 'end' ? !!(p.ack && p.ack[R.seat]) : '');
   if (key === R.sheetKey) return;
-  R.sheetKey = key;
+  R.sheetKey = key; R.sheetHandN = R.hand.length;
   if (p.phase === 'choose' && p.kingdom === R.seat) return chooser();
   if (p.phase === 'double' && p.pend && p.pend[R.seat]) return doubler();
-  if (p.phase === 'end') return endSheet();
+  if (p.phase === 'end') { hidePick(); return endSheet(); }
+  hidePick();
   if (p.phase === 'over') return overSheet();
   closeSheet();
 }
@@ -399,17 +401,17 @@ function bigHand(markable = [], on = {}) {
 }
 const CDESC = { king: 'الشايب ♥ عليه ‎-75', queens: 'كل بنت عليها ‎-25', diamonds: 'كل ديناري عليها ‎-10', ltoosh: 'كل لطشة عليها ‎-15', trix: 'الأول ‎+200 والتاني ‎+150', complex: 'كل العقوبات مع بعض' };
 function chooser() {
-  const p = R.pub, all = E.CONTRACTS[p.variant], used = p.used[R.seat] || [];
-  sheet(`<div class="chz"><h2>مملكتك · اختار التسماية</h2>${bigHand()}<div class="cgrid">${all.map(ct => `<button class="cbtn" data-ct="${ct}" ${used.includes(ct) ? 'disabled' : ''}><i class="ci ${ct}">${CICON[ct]}</i><b>${E.CNAME[ct]}</b><small>${used.includes(ct) ? 'لعبتها ✓' : CDESC[ct]}</small></button>`).join('')}</div></div>`,
-    { dismiss: false, cls: 'compact', onClick: e => { const b = e.target.closest('[data-ct]'); if (!b || b.disabled) return; buzz(8); closeSheet(); send('ct', b.dataset.ct); } });
+  const p = R.pub;
+  showPick(chooserHTML({ title: 'مملكتك · اختار التسماية', all: E.CONTRACTS[p.variant], used: p.used[R.seat] || [], CNAME: E.CNAME, CICON, CDESC }), e => {
+    const b = e.target.closest('[data-ct]'); if (!b || b.disabled) return; buzz(8); hidePick(); send('ct', b.dataset.ct);
+  });
 }
 function doubler() {
   const mine = E.doubleCards(R.pub.ct).filter(c => R.hand.includes(c)), pk = {};
-  const draw = () => { const b = $('#dblbox'); if (b) b.innerHTML = bigHand(mine, pk); };
-  sheet(`<h2>بتدبّل؟</h2><div id="dblbox"></div><button class="btn wide" data-go="1">جاهز</button>`, { dismiss: false, cls: 'compact', onClick: e => {
-    const b = e.target.closest('[data-dc]'); if (b) { const c = +b.dataset.dc; pk[c] = !pk[c]; draw(); sfx('pop'); buzz(8); return; }
-    if (!e.target.closest('[data-go]')) return; closeSheet(); send('dbl', mine.filter(c => pk[c]));
-  } });
+  const draw = () => showPick(doubleHTML(mine, pk), e => {
+    const b = e.target.closest('[data-dc]'); if (b) { const c = +b.dataset.dc; pk[c] = !pk[c]; sfx('pop'); buzz(8); draw(); return; }
+    if (!e.target.closest('[data-go]')) return; hidePick(); send('dbl', mine.filter(c => pk[c]));
+  });
   draw();
 }
 function teamRows(round, t) {
@@ -450,17 +452,29 @@ export function tapCard(c) {
   const L = legalNow(), el = $(`#ghand [data-c="${c}"]`);
   if (!L) { R.sel = R.sel === c ? null : c; markLegal(); return; }
   if (!L.includes(c)) { buzz(25); sfx('bad'); if (el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); } setStatus(R.pub.ct === 'trix' ? 'هالورقة ما بتنبني هلق' : 'لازم تلعب ' + E.SN[E.suit(R.pub.trick[0].c)], false, true); setTimeout(renderBar, 1600); return; }
-  if (S.P.cfg.oneTap || R.sel === c) return playCard(c);
+  if (!S.P.cfg.tap2 || R.sel === c) return playCard(c);
   R.sel = c; buzz(6); sfx('pop'); markLegal();
 }
 function playCard(c) {
   if (!myTurn()) return;
-  R.sent = c; R.sel = null; buzz(8);
-  const el = $(`#ghand [data-c="${c}"]`); if (el) el.classList.add('sending');
+  R.sent = c; R.sel = null; buzz(8); sfx('card');
+  const el = $(`#ghand [data-c="${c}"]`), from = rectOf(el);
+  // الورقة بتطير فوراً بدون ما نستنى الرد
+  if (R.pub.ct !== 'trix') { const tc = document.createElement('div'); tc.className = 'tc p0'; tc.innerHTML = cardHTML(c, R.pub.dbl && R.pub.dbl[c] != null ? 'dblg' : ''); $('#gtrick').appendChild(tc); flyFrom(tc.firstElementChild, from); R.opt = { c, el: tc }; }
+  if (el) { el.remove(); layoutHand(); }
   markLegal(); setStatus('');
   send('c', c);
-  setTimeout(() => { if (R && R.sent === c) { R.sent = null; renderHand(); markLegal(); renderBar(); } }, 6000);
+  setTimeout(() => { if (R && R.sent === c) { R.sent = null; if (R.opt && R.opt.c === c) { R.opt.el.remove(); R.opt = null; } renderHand(); markLegal(); renderBar(); } }, 6000);
 }
+// سحب الورقة لفوق = رمي
+(() => {
+  let d = null;
+  addEventListener('pointerdown', e => { if (!R) return; const el = e.target.closest && e.target.closest('#ghand .card'); if (!el) return; d = { el, c: +el.dataset.c, y: e.clientY, moved: false }; });
+  addEventListener('pointermove', e => { if (!R || !d) return; const dy = e.clientY - d.y; if (Math.abs(dy) > 8) d.moved = true; const L = legalNow(); if (d.moved && dy < 0 && L && L.includes(d.c)) d.el.style.translate = `0 ${Math.max(dy, -140)}px`; });
+  addEventListener('pointerup', e => { if (!R || !d) return; const x = d; d = null; x.el.style.translate = ''; if (!x.moved) return; R.dragged = Date.now(); const L = legalNow(); if (e.clientY - x.y < -60 && L && L.includes(x.c)) playCard(x.c); });
+  addEventListener('pointercancel', () => { if (d) { d.el.style.translate = ''; d = null; } });
+})();
+export const justDragged = () => R && R.dragged && Date.now() - R.dragged < 350;
 export function claim() { if (!R || R.claimSent) return; R.claimSent = true; send('claim', 1); setTimeout(() => R && (R.claimSent = false), 3000); }
 export function reactions() {
   sheet(`<h3>ردّ سريع</h3><div class="reacts">${REACTIONS.map(r => `<button data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>`, { cls: 'compact', onClick: e => {
@@ -490,7 +504,7 @@ export function scores() {
 export function seatTap(v) {
   if (!R) return;
   const s = abs(v), x = R.seats[s];
-  if (R.meta?.st !== 'wait' || !R.host) { if (x || R.meta?.st !== 'wait') return reactions(); return; }
+  if (R.meta?.st !== 'wait' || !R.host) { if (x || R.meta?.st !== 'wait') return reactions(); return inviteSheet(); }
   const btn = (k, t, cls = 'ghost') => `<button class="btn ${cls}" data-sm="${k}">${t}</button>`;
   let body = '';
   if (!x) body = btn('invite', 'ادعُ صديق', '') + btn('bot', 'حط بوت') + (s !== R.seat ? btn('move', 'انقل لهون') : '');
@@ -522,6 +536,7 @@ export function barAction(k, s) {
   if (!R) return;
   if (k === 'start' && R.host) return hostStart();
   if (k === 'share') return share();
+  if (k === 'invite') return inviteSheet();
   if (k === 'bot' && R.host) return hostToBot(+s);
   if (k === 'sub') return inviteSheet();
 }
@@ -548,7 +563,7 @@ function becomeHost() {
   R.host = { M: null, timer: 0, tok: 0, unsub: null, qpT: 0, stepping: false };
   R.host.unsub = N.onAdded(room('mv'), (k, v) => { hostMove(v); N.remove(room('mv/' + k)); });
   if (R.meta.st === 'wait') { if (R.meta.qp) R.host.qpT = setTimeout(() => { if (R && R.host && R.meta.st === 'wait') hostStart(); }, QP_MS); lobbyFree(); }
-  else N.get(room('sec')).then(j => { if (!R || !R.host) return; if (j) { R.host.M = JSON.parse(j); R.host.M.dl = 0; publish(); hostPres(); hostResume(); } });
+  else N.get(room('sec')).then(j => { if (!R || !R.host) return; if (j) { R.host.M = JSON.parse(j); R.host.M.dl = 0; R.host.M.seq = Math.max(R.host.M.seq, R.seq); publish(); hostPres(); hostResume(); } });
   renderBar();
 }
 function stopHost(r) { if (!r || !r.host) return; clearTimeout(r.host.timer); clearTimeout(r.host.qpT); r.host.tok++; try { r.host.unsub && r.host.unsub(); } catch (e) { } r.host = null; }
@@ -630,7 +645,8 @@ function publish() {
   };
   m.ev = null;
   const upd = { pub: { j: JSON.stringify(pub), seq: pub.seq }, sec: JSON.stringify(m) };
-  m.seats.forEach((x, s) => { if (x.u) upd['hand/' + x.u] = JSON.stringify(hands ? hands[s] : []); });
+  const lh = H().lastHand || (H().lastHand = {});
+  m.seats.forEach((x, s) => { if (x.u) { const j = JSON.stringify(hands ? hands[s] : []); if (lh[x.u] !== j) { upd['hand/' + x.u] = j; lh[x.u] = j; } } });
   N.update(room(), upd);
 }
 function hostDeal() {
@@ -767,3 +783,5 @@ function hostMove(v) {
 }
 
 addEventListener('resize', () => { if (R) layoutHand(); });
+
+addEventListener('resize', () => { if (R && R.pub && R.pub.ct === 'trix') layoutBoard(); });

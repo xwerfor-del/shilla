@@ -1,5 +1,5 @@
 // الشلّة — Firebase: تسجيل الدخول، الحفظ السحابي، أسماء المستخدمين، حذف الحساب
-import { firebaseConfig } from './firebase-config.js?v=5';
+import { firebaseConfig } from './firebase-config.js?v=6';
 const V = '10.12.2', G = `https://www.gstatic.com/firebasejs/${V}`;
 let fb = null, current = null; const listeners = new Set();
 

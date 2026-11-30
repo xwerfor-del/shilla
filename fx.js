@@ -1,5 +1,5 @@
 // الشلّة — الصوت والاهتزاز والحركة
-import { suit, rank, RL, SU, cname } from './engine.js?v=5';
+import { suit, rank, RL, SU, cname } from './engine.js?v=6';
 
 export const fxCfg = { sound: true, haptic: true, motion: true, speed: 'normal' };
 export const reduced = () => !fxCfg.motion || matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -40,7 +40,8 @@ export function buzz(ms) { if (!fxCfg.haptic) return; try { navigator.vibrate &&
 /* ---------- الأوراق ---------- */
 export function cardHTML(c, cls = '', attr = '') {
   const r = rank(c), s = suit(c), red = s % 2 === 1;
-  return `<div class="card ${red ? 'red' : 'blk'} ${cls}" data-c="${c}" ${attr} aria-label="${cname(c)}"><span class="ix"><b>${RL(r)}</b><i>${SU[s]}</i></span><span class="big">${SU[s]}</span></div>`;
+  const ix = `<b>${RL(r)}</b><i>${SU[s]}</i>`, face = r >= 11 && r <= 13;
+  return `<div class="card ${red ? 'red' : 'blk'} ${cls}" data-c="${c}" ${attr} aria-label="${cname(c)}"><span class="ix">${ix}</span><span class="mid ${face ? 'face' : ''}">${face ? `<em>${RL(r)}</em>` : ''}${SU[s]}</span><span class="ix2">${ix}</span></div>`;
 }
 export const backHTML = (cls = '', st = '') => `<div class="card back ${cls}" style="${st}"></div>`;
 
@@ -99,4 +100,21 @@ export function ambient(layer, t) {
   if (t.fx === 'ripple') h += '<span class="rip"></span><span class="rip" style="animation-delay:-2s"></span><span class="rip" style="animation-delay:-4s"></span>';
   if (t.fx === 'veins') h += '<span class="vein"></span>';
   layer.innerHTML = h;
+}
+
+/* ---------- طاولة التركس: كل نقش عمود طولي، الشباب بصف واحد، الأعلى لفوق والأقل لتحت ---------- */
+export function boardHTML(board, order = [1, 0, 3, 2]) {
+  return order.map(s => {
+    const b = board[s]; let h = '';
+    if (!b) h = `<span class="slot ${s % 2 ? 'red' : ''}" style="--k:0">${SU[s]}</span>`;
+    else for (let r = b.lo; r <= b.hi; r++) { const k = r - 11; h += cardHTML(s * 13 + r - 2, '', `style="--k:${k};z-index:${20 - k}"`); }
+    return `<div class="bcol" data-s="${s}">${h}</div>`;
+  }).join('');
+}
+export function layoutBoard() {
+  const bd = document.getElementById('gboard'), tb = document.getElementById('gtable'); if (!bd || !tb) return;
+  const H = tb.clientHeight, W = tb.clientWidth, top = 112, bot = 78, avail = Math.max(200, H - top - bot - 8);
+  const w = Math.max(30, Math.min(46, (W * .6 - 24) / 4)), st = Math.max(13, Math.min(26, (avail - w * 1.42) / 12));
+  bd.style.setProperty('--w', w.toFixed(1) + 'px'); bd.style.setProperty('--st', st.toFixed(1) + 'px');
+  bd.style.top = (top + (avail - (12 * st + w * 1.42)) / 2) + 'px';
 }

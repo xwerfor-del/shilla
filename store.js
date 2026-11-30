@@ -1,12 +1,12 @@
 // الشلّة — الملف الشخصي: يُحفظ على الجهاز دائماً، ويُزامَن مع Firebase عند توفره
-import * as C from './cloud.js?v=4';
-import { TITLE_DEFS, TIERS, tierOf, levelOf, TABLES } from './data.js?v=4';
+import * as C from './cloud.js?v=5';
+import { TITLE_DEFS, TIERS, tierOf, levelOf, TABLES } from './data.js?v=5';
 
 const KEY = 'alshilla.profile.v1';
 const fresh = () => ({
   v: 1, name: '', username: '', flag: 'SY', avatar: '', xp: 0,
   stats: { games: 0, wins: 0, deals: 0, claims: 0, dumpK: 0, dumpQ: 0, trixFirst: 0, dblWin: 0, cleanL: 0, dailyN: 0, best: 0, modes: {} },
-  tt: {}, notes: [], ach: {}, done: {}, drills: {}, daily: {}, rank: {},
+  tt: {}, notes: [], ach: {}, wk: '', wxp: 0, ostats: { g: 0, w: 0 }, best: 0, done: {}, drills: {}, daily: {}, rank: {},
   cfg: { sound: true, haptic: true, motion: true, speed: 'normal', table: 'sand', mode: 'trix-solo', onboard: false, oneTap: false },
   updatedAt: 0,
 });
@@ -29,7 +29,7 @@ export async function flush() {
   clearTimeout(pushT);
   if (!C.ready()) return;
   const { cfg, tt, notes, ...rest } = P; // الألقاب والتنبيهات محلية فقط
-  try { await C.pushPublic({ username: P.username, name: P.name, flag: P.flag, avatar: P.avatar, lv: level(), tt: P.tt }); } catch (e) { }
+  try { await C.pushPublic({ username: P.username, name: P.name, flag: P.flag, avatar: P.avatar, lv: level(), tt: P.tt, xp: P.xp, wk: P.wk || weekId(), wxp: weekXP() }); } catch (e) { }
   try { await C.push({ ...rest, cfg: { table: cfg.table, mode: cfg.mode, sound: cfg.sound, haptic: cfg.haptic, motion: cfg.motion, speed: cfg.speed, onboard: cfg.onboard, oneTap: !!cfg.oneTap } }); } catch (e) { }
 }
 addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
@@ -53,6 +53,8 @@ export const onNotify = f => { notify = f; };
 export function gainXP(n) {
   if (!n) return;
   const b = level(); P.xp += Math.round(n); const a = level();
+  // خبرة هالأسبوع للمتصدرين
+  const w = weekId(); if (P.wk !== w) { P.wk = w; P.wxp = 0; } P.wxp = (P.wxp || 0) + Math.round(n);
   if (a > b) {
     notify('level', a); addNote('level', `وصلت للمستوى ${a}`);
     const t = TABLES.find(t => t.lv > b && t.lv <= a); if (t) { notify('table', t); addNote('table', `فتحت طاولة ${t.name}`); }
@@ -70,8 +72,8 @@ export function checkTitles() {
 export const titles = () => TITLE_DEFS.map(d => ({ ...d, tier: tierOf(d, P.stats, P), val: d.v(P.stats, P) }));
 
 /* ---------- التنبيهات (داخل الموقع) ---------- */
-export function addNote(kind, text) {
-  P.notes = [{ kind, text, at: Date.now(), read: false }, ...(P.notes || [])].slice(0, 40);
+export function addNote(kind, text, extra = {}) {
+  P.notes = [{ kind, text, at: Date.now(), read: false, ...extra }, ...(P.notes || [])].slice(0, 40);
   subs.forEach(f => { try { f(P); } catch (e) { } });
 }
 export const unread = () => (P.notes || []).filter(n => !n.read).length;
@@ -81,5 +83,8 @@ export function dailyNote() {
   addNote('daily', 'تحدي اليوم جاهز'); P.notes[0].day = k; save(false);
 }
 export const today = () => new Date().toLocaleDateString('en-CA');
+// رقم الأسبوع (بيبلش السبت)
+export function weekId(d = new Date()) { const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const day = (t.getUTCDay() + 1) % 7; t.setUTCDate(t.getUTCDate() - day); return t.toISOString().slice(0, 10); }
+export const weekXP = () => P.wk === weekId() ? (P.wxp || 0) : 0;
 // أول تشغيل بعد التحديث: نسجّل الدرجات الحالية بصمت حتى لا تتكرر التنبيهات
 if (!P.tt || !Object.keys(P.tt).length) { P.tt = {}; for (const x of titles()) P.tt[x.id] = x.tier; }

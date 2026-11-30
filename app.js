@@ -1,11 +1,13 @@
 // الشلّة — الصفحات والحساب والتشغيل
-import * as E from './engine.js?v=4';
-import * as S from './store.js?v=4';
-import * as C from './cloud.js?v=4';
-import * as Game from './game.js?v=4';
-import { TABLES, MODES, LESSONS, DRILLS, FLAGS, flagHTML, xpFor, MAX_LV, BANNED, TIERS, TITLE_DEFS } from './data.js?v=4';
-import { fxCfg, sfx, buzz, unlockAudio, cardHTML } from './fx.js?v=4';
-import { $, $$, esc, fmt, sheet, closeSheet, sheetOpen, toast, avatarHTML, ic } from './ui.js?v=4';
+import * as E from './engine.js?v=5';
+import * as S from './store.js?v=5';
+import * as C from './cloud.js?v=5';
+import * as Game from './game.js?v=5';
+import * as Online from './online.js?v=5';
+import * as N from './net.js?v=5';
+import { TABLES, MODES, LESSONS, DRILLS, FLAGS, flagHTML, xpFor, MAX_LV, BANNED, TIERS, TITLE_DEFS } from './data.js?v=5';
+import { fxCfg, sfx, buzz, unlockAudio, cardHTML } from './fx.js?v=5';
+import { $, $$, esc, fmt, sheet, closeSheet, sheetOpen, toast, avatarHTML, ic } from './ui.js?v=5';
 
 const P = () => S.P;
 let cloudState = 'loading'; // loading | on | off
@@ -18,6 +20,8 @@ S.onNotify((kind, v) => {
   if (kind === 'title') { toast(`<b>${v.d.name}</b> صار ${TIERS[v.t - 1]}`); sfx('chime'); }
 });
 S.onChange(() => updBell());
+Online.setHooks({ onExit: () => { if (location.hash !== '#play') location.hash = '#play'; route(); }, rules: () => showRules(),
+  friends: () => (SOC?.fr || []).map(f => PROF.get(f.uid)).filter(Boolean).map(p => ({ ...p, online: online(p) })).sort((a, b) => b.online - a.online) });
 Game.setHooks({ onExit: () => { location.hash = '#play'; route(); }, onDone: k => { if (k !== 'learn') location.hash = '#play'; route(); }, onRules: showRules });
 
 function updBell() { const n = S.unread(); const el = $('#bellN'); el.hidden = !n; el.textContent = n > 9 ? '9+' : n; }
@@ -35,15 +39,16 @@ async function boot() {
   } catch (e) { }
   const ok = await C.init();
   cloudState = ok ? 'on' : 'off';
-  if (ok) { await S.syncFromCloud(); applyCfg(); updBell(); rerender(); startSocial(); C.onUser(async () => { await S.syncFromCloud(); startSocial(); rerender(); }); }
+  if (ok) { await S.syncFromCloud(); applyCfg(); updBell(); rerender(); startSocial(); if (pendingJoin) { const c = pendingJoin; pendingJoin = null; setTimeout(() => onlineGo(() => Online.joinRoom(c)), 600); } C.onUser(async () => { await S.syncFromCloud(); startSocial(); rerender(); }); }
   else rerender();
 }
 
 /* ================= التنقل ================= */
 const VIEWS = ['home', 'lb', 'play', 'friends', 'profile', 'learn'];
 const TITLE = { lb: 'المتصدرين', play: 'العب', friends: 'الأصدقاء', profile: 'ملفي', learn: 'تعلّم' };
-let curView = 'home';
+let curView = 'home', pendingJoin = null;
 function route(first) {
+  if (location.hash.startsWith('#join=')) { pendingJoin = location.hash.slice(6).toUpperCase(); history.replaceState(null, '', '#play'); }
   const v = (location.hash || '#home').slice(1), prev = curView; curView = VIEWS.includes(v) ? v : 'home';
   for (const x of VIEWS) $('#v-' + x).hidden = x !== curView;
   const navV = curView === 'learn' ? 'home' : curView;
@@ -51,6 +56,8 @@ function route(first) {
   $('#ttl').innerHTML = curView === 'home' ? '<b class="logo">الشلّة</b>'
     : curView === 'learn' ? `<button class="bk" data-back="1" aria-label="رجوع">${ic('back')}</button><h1>${TITLE.learn}</h1>` : `<h1>${TITLE[curView]}</h1>`;
   if (curView !== 'learn') learnTab = null;
+  if (curView !== 'play' && lobbyOff) { lobbyOff(); lobbyOff = null; }
+  if (curView === 'lb') lbData = {};
   rerender(); scrollTo(0, 0);
   if (!first && prev !== curView) { // انتقال ناعم باتجاه الصفحة
     const el = $('#v-' + curView), dir = VIEWS.indexOf(curView) > VIEWS.indexOf(prev) ? -1 : 1;
@@ -90,10 +97,35 @@ function renderHome() {
 }
 
 /* ================= المتصدرين ================= */
+let lbTab = 'week', lbData = {}, lbLoading = false;
+async function loadLb(kind) {
+  if (lbLoading) return; lbLoading = true;
+  try {
+    if (kind === 'friends') {
+      const me = { uid: C.user()?.uid, username: P().username, name: P().name, flag: P().flag, avatar: P().avatar, lv: S.level(), xp: P().xp };
+      lbData.friends = [me, ...(SOC?.fr || []).map(f => PROF.get(f.uid)).filter(Boolean)].sort((x, y) => (y.xp || 0) - (x.xp || 0));
+    } else lbData[kind] = await C.leaders(kind, S.weekId());
+    const L = lbData.all, i = L ? L.findIndex(x => x.uid === C.user()?.uid) : -1;
+    if (i >= 0 && (!P().best || i + 1 < P().best)) { P().best = i + 1; S.save(); }
+  } catch (e) { lbData[kind] = []; }
+  lbLoading = false; if (curView === 'lb') renderLb();
+}
 function renderLb() {
-  $('#v-lb').innerHTML = `<div class="seg3"><span class="on">هالأسبوع</span><span>كل الأوقات</span><span>أصدقائي</span></div>
-    <div class="podium ghost"><div class="p2"><i></i><s>2</s></div><div class="p1"><i></i><s>1</s></div><div class="p3"><i></i><s>3</s></div></div>
-    ${empty('crown', 'المتصدرين جايين مع الأونلاين', 'لما يفتح اللعب الأونلاين رح تتنافس هون مع لاعبين حقيقيين. النقاط بتنحسب من المباريات الأونلاين بس.')}`;
+  const segs = [['week', 'هالأسبوع'], ['all', 'كل الأوقات'], ['friends', 'أصدقائي']];
+  const head = `<div class="seg3">${segs.map(([k, t]) => `<button class="${lbTab === k ? 'on' : ''}" data-lb="${k}">${t}</button>`).join('')}</div>`;
+  if (!C.social() || !P().username) {
+    $('#v-lb').innerHTML = head + empty('crown', 'نافس على الصدارة', 'المتصدرين بيترتبوا حسب الخبرة. اعمل حساب واختار اسم مستخدم لتطلع بالقائمة.', C.social() ? `<button class="btn" data-a="edit">اختار اسم مستخدم</button>` : cloudState === 'on' ? `<button class="btn" data-acc="register">اعمل حساب</button>` : '');
+    return;
+  }
+  const L = lbData[lbTab];
+  if (!L) { $('#v-lb').innerHTML = head + '<p class="note" style="text-align:center;margin-top:24px">عم نحمّل…</p>'; loadLb(lbTab); return; }
+  const val = x => lbTab === 'week' ? (x.uid === C.user()?.uid ? S.weekXP() : x.wxp || 0) : x.xp || 0, me = C.user()?.uid;
+  const top = L.slice(0, 3), rest = L.slice(3), myI = L.findIndex(x => x.uid === me);
+  const pod = i => { const x = top[i]; return x ? `<div class="p${i + 1}" data-who="${x.uid}"><span class="pa">${avatarHTML(x.avatar, (x.name || x.username || 'أ')[0])}</span><b>${esc(x.name || x.username)}</b><em>${val(x).toLocaleString('en')}</em><s>${i + 1}</s></div>` : `<div class="p${i + 1}"><span class="pa"></span><b></b><em></em><s>${i + 1}</s></div>`; };
+  $('#v-lb').innerHTML = head + (L.length ? `<div class="podium">${pod(1)}${pod(0)}${pod(2)}</div>
+    ${rest.length ? `<div class="list lbl">${rest.map((x, i) => `<div class="pr ${x.uid === me ? 'meh' : ''}" data-who="${x.uid}"><span class="rk">${i + 4}</span><span class="avw">${avatarHTML(x.avatar, (x.name || x.username || 'أ')[0])}</span><span class="tx"><b>${esc(x.name || x.username)} ${x.flag ? flagHTML(x.flag) : ''}</b><small>مستوى ${x.lv || 1}</small></span><span class="pts">${val(x).toLocaleString('en')}</span></div>`).join('')}</div>` : ''}
+    <div class="cd mine-lb"><span class="rk">${myI >= 0 ? myI + 1 : '—'}</span>${avatarHTML(P().avatar, (P().name || 'أ')[0], 'sm')}<span class="tx"><b>إنت</b><small>${myI >= 0 ? '' : 'العب أكتر لتطلع بالقائمة'}</small></span><span class="pts">${(lbTab === 'week' ? S.weekXP() : P().xp).toLocaleString('en')} خبرة</span></div>`
+    : empty('crown', lbTab === 'week' ? 'لسا ما حدا لعب هالأسبوع' : 'القائمة فاضية', 'العب وجمّع خبرة لتكون أول واحد هون.'));
 }
 
 /* ================= العب ================= */
@@ -106,11 +138,72 @@ function renderPlay() {
     </div>
     ${r && r.mode ? `<div class="cd resume">${item('play', 'كمّل لعبتك', `${r.mode.name}${r.own ? ' · ' + esc(r.own) : ''}`, 'data-a="resume"', '<span class="pill-btn">كمّل</span>', 'flat')}</div>` : ''}
     <h2 class="sh">أونلاين</h2>
-    <div class="list off">
-      ${item('bolt', 'لعب سريع', 'ادخل مع لاعبين حقيقيين', 'disabled', soon)}
-      ${item('plus', 'إنشاء غرفة', 'عامة أو خاصة، وادعُ أصحابك', 'disabled', soon)}
-      ${item('hash', 'انضمام بكود', 'اكتب كود الغرفة', 'disabled', soon)}
-    </div>`;
+    <div class="list">
+      ${item('bolt', 'لعب سريع', 'بندوّرلك على طاولة · ' + m.name, 'data-on2="quick"', ic('chev', 'go'), 'hot')}
+      ${item('plus', 'إنشاء غرفة', 'عامة أو خاصة، وادعُ أصحابك', 'data-on2="create"')}
+      ${item('hash', 'انضمام بكود', 'اكتب كود الغرفة', 'data-on2="join"')}
+    </div>
+    <h2 class="sh">غرف عامة ناطرة <span class="note" id="pubn"></span></h2><div id="pubrooms"><p class="note">عم نحمّل…</p></div>`;
+  watchLobby();
+}
+let lobbyOff = null;
+function watchLobby() {
+  if (lobbyOff) { lobbyOff(); lobbyOff = null; }
+  if (!onlineOk(false)) { const el = $('#pubrooms'); if (el) el.innerHTML = '<p class="note">الأونلاين بدّه حساب واسم مستخدم.</p>'; return; }
+  lobbyOff = Online.lobby(L => {
+    const el = $('#pubrooms'); if (!el) return;
+    el.innerHTML = L.length ? `<div class="list">${L.map(r => { const md = MODES.find(x => x.id === r.m); return `<div class="pr"><span class="ii">${ic('table')}</span><span class="tx"><b>${md ? md.name : ''}</b><small>${esc(r.n || '')} · ${r.f} ${r.f > 1 ? 'كراسي فاضية' : 'كرسي فاضي'}</small></span><button class="btn sm2" data-sit="${r.rid}">اقعد</button></div>`; }).join('')}</div>` : '<p class="note">ما في غرف عامة هلق. اعمل وحدة أو جرّب اللعب السريع.</p>';
+  });
+}
+// الأونلاين بدّه حساب واسم مستخدم
+function onlineOk(ask = true) {
+  const u = C.user(), okk = cloudState === 'on' && u && !u.anon && P().username;
+  if (!okk && ask) sheet(`<h2>الأونلاين بدّه حساب</h2><p class="note">لتلعب مع ناس حقيقيين لازم يكون عندك حساب واسم مستخدم، لحتى يلاقوك أصحابك وما يكون في مجهولين.</p><div class="row">${cloudState !== 'on' ? '<p class="note">وما في اتصال هلق.</p>' : !u || u.anon ? '<button class="btn" data-acc="register">اعمل حساب</button>' : '<button class="btn" data-a="edit">اختار اسم مستخدم</button>'}</div>`, { cls: 'compact', onClick: e => { const b = e.target.closest('[data-acc],[data-a]'); if (!b) return; closeSheet(); b.dataset.acc ? authForm(b.dataset.acc) : editProfile(); } });
+  return !!okk;
+}
+async function onlineGo(f) {
+  if (!onlineOk()) return;
+  if (Game.current()) Game.pause();
+  toast('عم نتصل…', 1500);
+  try { if (!await Online.ready()) return toast('ما قدرنا نتصل باللعب الأونلاين'); await f(); }
+  catch (e) { console.error(e); toast('صار خطأ بالاتصال، جرّب مرة تانية'); }
+}
+function createSheet() {
+  let mode = P().cfg.mode, pub = false;
+  const draw = () => `<h2>غرفة جديدة</h2><div class="seg"><button data-pv="0" aria-pressed="${!pub}">خاصة 🔒</button><button data-pv="1" aria-pressed="${pub}">عامة 🌐</button></div>
+    <p class="note">${pub ? 'بتطلع بقائمة الغرف العامة وأي حدا بيقدر يقعد.' : 'بس اللي معه الكود أو اللي بتعزمه.'}</p>
+    <h3 class="sh2">نوع اللعبة</h3><div class="mgrid">${MODES.map(m => `<button class="mg" data-cm="${m.id}" aria-pressed="${mode === m.id}"><i class="${m.su === '♥' || m.su === '♦' ? 'r' : ''}">${m.su}</i><b>${m.name}</b><span>${m.team ? 'إنت وشريكك' : 'كل واحد لحاله'}</span></button>`).join('')}</div>
+    <button class="btn wide" data-mk="1" style="margin-top:14px">اعمل الغرفة</button>`;
+  sheet(draw(), { cls: 'compact', onClick: e => {
+    const pv = e.target.closest('[data-pv]'); if (pv) { pub = pv.dataset.pv === '1'; $('#sheetPanel').innerHTML = draw(); return; }
+    const cm = e.target.closest('[data-cm]'); if (cm) { mode = cm.dataset.cm; $('#sheetPanel').innerHTML = draw(); return; }
+    if (e.target.closest('[data-mk]')) { closeSheet(); onlineGo(() => Online.createRoom({ mode, pub })); }
+  } });
+}
+function joinSheet() {
+  sheet(`<h2>انضمام بكود</h2><div class="field"><label for="jc">كود الغرفة</label><input id="jc" class="ltr code-in" maxlength="5" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="K7Q2M"></div><button class="btn wide" data-jn="1">ادخل</button>`,
+    { cls: 'compact', onClick: e => { if (!e.target.closest('[data-jn]')) return; const c = $('#jc').value.trim(); if (c.length < 5) return toast('الكود 5 حروف'); closeSheet(); onlineGo(() => Online.joinRoom(c)); } });
+  setTimeout(() => $('#jc')?.focus(), 250);
+}
+// الدعوات: بتوصل عالجرس وفيها "انضم"
+let invOff = null;
+async function watchInvites() {
+  if (invOff) { invOff(); invOff = null; }
+  if (!C.social() || !await Online.ready()) return;
+  const me = C.user().uid, seen = new Set();
+  invOff = N.on(`inv/${me}`, v => {
+    for (const [rid, x] of Object.entries(v || {})) {
+      if (!x || seen.has(rid + x.at)) continue; seen.add(rid + x.at);
+      if (N.now() - x.at > 30 * 60000) { N.remove(`inv/${me}/${rid}`); continue; }
+      const md = MODES.find(m => m.id === x.m);
+      S.addNote('invite', `${x.n || 'صديقك'} عزمك على ${md ? md.name : 'لعبة'}`, { rid }); S.save(false); updBell(); sfx('chime');
+      if (!Online.active()) toast(`<b>${esc(x.n || 'صديقك')} عزمك على ${md ? md.name : 'لعبة'}</b> <button class="link" data-jinv="${rid}">انضم</button>`, 8000);
+    }
+  });
+}
+async function joinInvite(rid) {
+  try { await N.remove(`inv/${C.user().uid}/${rid}`); } catch (e) { }
+  onlineGo(() => Online.joinRoom(rid));
 }
 function setupSheet() {
   sheet(`<h2>ضد البوتات</h2><h3 class="sh2">نوع اللعبة</h3>
@@ -169,7 +262,7 @@ function drillHTML(i, daily) {
 let SOC = null, findRes = undefined, hbT = 0; const PROF = new Map();
 const SEEN_KEY = 'alshilla.soc.seen';
 function startSocial() {
-  clearInterval(hbT); SOC = null;
+  clearInterval(hbT); SOC = null; if (invOff) { invOff(); invOff = null; }
   if (!C.social()) { C.stopSocial(); if (curView === 'friends') renderFriends(); return; }
   S.flush(); C.heartbeat(); hbT = setInterval(() => { if (document.visibilityState === 'visible') C.heartbeat(); }, 60000);
   let first = true;
@@ -183,6 +276,7 @@ function startSocial() {
     for (const f of st.fr) if (!seen['f' + f.uid]) { seen['f' + f.uid] = 1; if (!first) S.addNote('accept', `صرت صديق مع ${uname(f.uid)}`); }
     try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch (e) { }
     first = false; SOC = st; S.save(false); updBell();
+    if (!invOff) watchInvites();
     if (curView === 'friends' && !sheetOpen() && document.activeElement?.id !== 'fq') renderFriends();
   });
 }
@@ -293,6 +387,8 @@ function renderProfile() {
   $('#v-profile').innerHTML = `
     <div class="cd phead">${avatarHTML(P().avatar, (P().name || 'أ')[0], 'lg')}<div class="mt"><b class="nm">${meName()} ${P().flag ? flagHTML(P().flag) : ''}</b>${P().username ? `<span class="un">@${esc(P().username)}</span>` : '<span class="un muted">بدون اسم مستخدم</span>'}${xpBar()}</div><button class="ib" data-a="edit" aria-label="تعديل الملف"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg></button></div>
     <div class="stats"><div><b>${s.games}</b><span>لعبة</span></div><div><b>${s.wins}</b><span>فوز</span></div><div><b>${wr}</b><span>نسبة الفوز</span></div><div><b>${s.claims}</b><span>فرش</span></div><div><b>${s.trixFirst}</b><span>أول بالتركس</span></div><div><b>${P().xp}</b><span>خبرة</span></div></div>
+    <h2 class="sh">أونلاين</h2>
+    <div class="stats"><div><b>${P().ostats?.g || 0}</b><span>لعبة</span></div><div><b>${P().ostats?.w || 0}</b><span>فوز</span></div><div><b>${P().best ? '#' + P().best : '—'}</b><span>أحسن مركز</span></div></div>
     <h2 class="sh">ألقابي <span class="note">${T.filter(t => t.tier).length} من ${T.length}</span></h2>
     <div class="titles">${T.map(t => { const nx = t.t[t.tier], prev = t.tier ? t.t[t.tier - 1] : 0, pc = nx ? Math.min(100, Math.round((t.val - prev) / (nx - prev) * 100)) : 100;
       return `<div class="tl t${t.tier}"><span class="md">${t.ic}</span><div class="tx"><b>${t.name}${t.tier ? `<em>${TIERS[t.tier - 1]}</em>` : ''}</b><small>${t.d}</small><span class="xp"><i style="width:${pc}%"></i></span><small class="num">${nx ? `${t.val.toLocaleString('en')} / ${nx.toLocaleString('en')}` : 'ذهبي مكتمل ✓'}</small></div></div>`; }).join('')}</div>
@@ -312,13 +408,14 @@ function settingsHTML() {
 }
 
 /* ================= التنبيهات ================= */
-const NIC = { level: 'star', table: 'table', title: 'crown', daily: 'star', friend: 'users', accept: 'users' };
+const NIC = { level: 'star', table: 'table', title: 'crown', daily: 'star', friend: 'users', accept: 'users', invite: 'play' };
 function ago(t) { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? 'هلق' : m < 60 ? `من ${m} دقيقة` : m < 1440 ? `من ${Math.round(m / 60)} ساعة` : `من ${Math.round(m / 1440)} يوم`; }
 function showNotes() {
   const N = P().notes || [];
-  sheet(`<h2>التنبيهات</h2>${N.length ? `<div class="notes">${N.map(n => `<button class="nt ${n.read ? '' : 'new'}" data-nk="${n.kind}"><span class="ii">${ic(NIC[n.kind] || 'bell')}</span><span class="tx"><b>${esc(n.text)}</b><small>${ago(n.at)}</small></span></button>`).join('')}</div>`
+  sheet(`<h2>التنبيهات</h2>${N.length ? `<div class="notes">${N.map(n => `<button class="nt ${n.read ? '' : 'new'}" data-nk="${n.kind}" ${n.rid ? `data-rid="${n.rid}"` : ''}><span class="ii">${ic(NIC[n.kind] || 'bell')}</span><span class="tx"><b>${esc(n.text)}</b><small>${ago(n.at)}</small></span></button>`).join('')}</div>`
     : empty('bell', 'ما في تنبيهات', 'هون رح يوصلك كل شي جديد: طلبات الصداقة، الدعوات، الألقاب والمستويات.')}`, { cls: 'compact', onClick: e => {
       const n = e.target.closest('[data-nk]'); if (!n) return; closeSheet();
+      if (n.dataset.nk === 'invite' && n.dataset.rid) return joinInvite(n.dataset.rid);
       const k = n.dataset.nk; location.hash = k === 'daily' ? '#learn' : k === 'table' ? '#play' : k === 'friend' || k === 'accept' ? '#friends' : '#profile';
     } });
   S.markRead(); updBell();
@@ -441,6 +538,15 @@ document.addEventListener('click', e => {
   unlockAudio();
   const t = e.target;
   // المباراة
+  if (Online.active() && !t.closest('#sheet')) {
+    const oc = t.closest('#ghand .card'); if (oc) return Online.tapCard(+oc.dataset.c);
+    if (t.closest('#gmenu')) return Online.menu(`<div class="cd grp" style="margin-top:8px">${settingsHTML()}</div>`);
+    if (t.closest('#gscorebtn')) return Online.scores();
+    if (t.closest('#gclaim')) return Online.claim();
+    if (t.closest('#greact')) return Online.reactions();
+    const st = t.closest('[data-seat]'); if (st) return Online.seatTap(+st.dataset.seat);
+    const ob = t.closest('[data-on]'); if (ob) return Online.barAction(ob.dataset.on, ob.dataset.s);
+  }
   const hc = t.closest('#ghand .card'); if (hc) { if (!Game.justDragged()) Game.tapCard(+hc.dataset.c); return; }
   if (t.closest('#gmenu')) return Game.showMenu(`<div class="cd grp" style="margin-top:8px">${settingsHTML()}</div>`);
   if (t.closest('#gscorebtn')) return Game.showScores();
@@ -456,7 +562,14 @@ document.addEventListener('click', e => {
   if (t.closest('#nav a')) buzz(5);
   // الصفحات
   const tb = t.closest('[data-table]'); if (tb) return pickTable(tb);
+  const ji = t.closest('[data-jinv]'); if (ji) return joinInvite(ji.dataset.jinv);
   const fr = t.closest('[data-fr]'); if (fr) return friendAction(fr.dataset.fr, fr.dataset.u, fr);
+  const on2 = t.closest('[data-on2]')?.dataset.on2;
+  if (on2 === 'quick') return onlineGo(() => Online.quickPlay(P().cfg.mode));
+  if (on2 === 'create') return onlineOk() && createSheet();
+  if (on2 === 'join') return onlineOk() && joinSheet();
+  const sit = t.closest('[data-sit]'); if (sit) return onlineGo(() => Online.joinRoom(sit.dataset.sit));
+  const lb = t.closest('[data-lb]'); if (lb) { lbTab = lb.dataset.lb; lbData[lbTab] = null; return renderLb(); }
   const who = t.closest('[data-who]'); if (who) return playerCard(who.dataset.who);
   if (t.closest('[data-a="blocked"]')) return blockedSheet();
   const go = t.closest('[data-go]')?.dataset.go;

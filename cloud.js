@@ -1,5 +1,5 @@
 // الشلّة — Firebase: تسجيل الدخول، الحفظ السحابي، أسماء المستخدمين، حذف الحساب
-import { firebaseConfig } from './firebase-config.js?v=4';
+import { firebaseConfig } from './firebase-config.js?v=5';
 const V = '10.12.2', G = `https://www.gstatic.com/firebasejs/${V}`;
 let fb = null, current = null; const listeners = new Set();
 
@@ -8,7 +8,7 @@ export async function init() {
   try {
     const [app, auth, fs] = await timeout(Promise.all([import(`${G}/firebase-app.js`), import(`${G}/firebase-auth.js`), import(`${G}/firebase-firestore.js`)]), 9000);
     const a = app.initializeApp(firebaseConfig);
-    fb = { A: auth, F: fs, auth: auth.getAuth(a), db: fs.getFirestore(a) };
+    fb = { app: a, A: auth, F: fs, auth: auth.getAuth(a), db: fs.getFirestore(a) };
     await timeout(new Promise(res => {
       let first = true;
       auth.onAuthStateChanged(fb.auth, async u => {
@@ -22,6 +22,8 @@ export async function init() {
   } catch (e) { fb = null; return false; }
 }
 export const ready = () => !!(fb && current);
+export const app = () => fb && fb.app;
+export const SDK = G;
 export const user = () => current;
 export const onUser = f => { listeners.add(f); return () => listeners.delete(f); };
 
@@ -101,7 +103,7 @@ export const social = () => !!(ready() && !current.anon);
 export async function pushPublic(p) {
   if (!social() || !p.username) return;
   const { F, db } = fb;
-  await F.setDoc(F.doc(db, 'profiles', current.uid), { uid: current.uid, username: p.username, name: p.name || '', flag: p.flag || '', avatar: p.avatar || '', lv: p.lv | 0, tt: p.tt || {}, seen: Date.now() }, { merge: true });
+  await F.setDoc(F.doc(db, 'profiles', current.uid), { uid: current.uid, username: p.username, name: p.name || '', flag: p.flag || '', avatar: p.avatar || '', lv: p.lv | 0, tt: p.tt || {}, xp: p.xp | 0, wk: p.wk || '', wxp: p.wxp | 0, seen: Date.now() }, { merge: true });
 }
 export async function heartbeat() { if (!social()) return; try { await fb.F.updateDoc(fb.F.doc(fb.db, 'profiles', current.uid), { seen: Date.now() }); } catch (e) { } }
 const profCache = new Map();
@@ -147,3 +149,13 @@ export function watchSocial(cb) {
   w('bl', F.query(F.collection(db, 'blocks'), F.where('by', '==', me)), d => ({ uid: d.who, at: d.at }));
 }
 export const stopSocial = () => { unsubs.forEach(f => f()); unsubs = []; };
+
+/* ================= المتصدرين (حسب الخبرة) ================= */
+export async function leaders(kind, wk) {
+  if (!social()) return [];
+  const { F, db } = fb, col = F.collection(db, 'profiles');
+  const q = kind === 'week' ? F.query(col, F.orderBy('wxp', 'desc'), F.limit(100)) : F.query(col, F.orderBy('xp', 'desc'), F.limit(50));
+  const s = await F.getDocs(q); let L = s.docs.map(d => d.data());
+  if (kind === 'week') L = L.filter(x => x.wk === wk && x.wxp > 0).slice(0, 50);
+  return L;
+}

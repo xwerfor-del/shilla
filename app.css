@@ -508,3 +508,38 @@ form.search input::placeholder{color:var(--muted)}
 .ptt span i{font-style:normal}
 .ptt .t1{color:#E2A878}.ptt .t2{color:#D9DEE3}.ptt .t3{color:var(--gold2);box-shadow:0 0 0 1px rgba(231,190,127,.5)}
 .pcard .row{width:100%}
+
+/* الأونلاين */
+.seat .av.empty{display:grid;place-items:center;background:rgba(10,12,14,.55);border:2px dashed rgba(255,255,255,.35);border-radius:50%}
+.seat .av.empty .plus{font-size:26px;color:rgba(255,255,255,.7);line-height:1}
+.seat.vacant .pill{opacity:.7}
+.seat .av.off .avt{filter:grayscale(.9) brightness(.6)}
+.botb{position:absolute;z-index:4;top:-4px;right:-6px;font-style:normal;font-size:10px;font-weight:800;background:#2C3238;color:var(--muted);border-radius:6px;padding:0 5px;border:1px solid var(--line)}
+.hostb{position:absolute;z-index:4;top:-6px;left:-4px;font-style:normal;font-size:14px;color:var(--gold2);text-shadow:0 1px 3px #000}
+.tag.away{background:#4A1C1C;color:#FFC2BA}
+#gbar{flex-wrap:wrap}
+#gbar .obtn{min-height:40px;padding:0 16px;font-size:var(--f2)}
+#gbar .obtn.sm2{font-size:var(--f1)}
+.scb b.code{letter-spacing:2px;font-size:14px}
+#ghand .card.sending{--lift:-40px;opacity:.5;transition:transform .2s,opacity .2s}
+.col{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+.code-in{text-transform:uppercase;letter-spacing:6px;font:800 24px Rubik,sans-serif!important;text-align:center!important}
+.toast .link{margin-inline-start:8px;text-decoration:underline}
+.pr .ii{width:44px;height:44px;border-radius:13px;background:var(--s2);color:var(--gold2);display:grid;place-items:center;flex:none}
+/* المتصدرين */
+.seg3 button{flex:1;text-align:center;padding:8px;border-radius:10px;font-size:var(--f1);color:var(--muted)}
+.seg3 button.on{background:var(--s3);color:var(--gold2);font-weight:700}
+.podium:not(.ghost){opacity:1}
+.podium div{cursor:pointer}
+.podium .pa{display:block;border-radius:50%}
+.podium .pa .avt{width:100%;height:100%}
+.podium .p1 .pa{width:72px;height:72px;box-shadow:0 0 0 3px var(--gold2)}.podium .p2 .pa,.podium .p3 .pa{width:56px;height:56px;box-shadow:0 0 0 2px var(--line)}
+.podium b{font-size:13px;max-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.podium em{font:800 13px Rubik,sans-serif;color:var(--gold2);font-style:normal}
+.lbl .rk,.mine-lb .rk{width:26px;text-align:center;font:800 15px Rubik,sans-serif;color:var(--muted);flex:none}
+.pts{font:800 14px Rubik,sans-serif;color:var(--gold2);flex:none;direction:ltr}
+.pr.meh{background:rgba(201,140,75,.1)}
+.mine-lb{display:flex;align-items:center;gap:10px;position:sticky;bottom:calc(92px + var(--safe-b));border-color:var(--gold);padding:10px 14px}
+.mine-lb .tx{flex:1;display:flex;flex-direction:column}.mine-lb small{font-size:12px;color:var(--muted)}
+.toast .link{pointer-events:auto}
+#game.online #gbar .ib.sm{position:static;order:-1}#game.online #gbar{justify-content:flex-start;gap:6px}#game.online #gstatus{margin-inline-start:auto}

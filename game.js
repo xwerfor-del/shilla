@@ -1,11 +1,11 @@
 // الشلّة — المباراة: التحكم والعرض والحركة
-import * as E from './engine.js?v=4';
-import * as A from './ai.js?v=4';
-import { PERSONAS, BOT_IDS, TABLES, MODES, REACTIONS } from './data.js?v=4';
-import * as S from './store.js?v=4';
-import { fxCfg, sfx, buzz, cardHTML, backHTML, flyFrom, flyTo, ghost, rectOf, wait, K, reduced, confetti, countUp, ambient } from './fx.js?v=4';
-import { $, $$, esc, fmt, sheet, closeSheet, toast, avatarHTML } from './ui.js?v=4';
-import { think } from './think.js?v=4';
+import * as E from './engine.js?v=5';
+import * as A from './ai.js?v=5';
+import { PERSONAS, BOT_IDS, TABLES, MODES, REACTIONS } from './data.js?v=5';
+import * as S from './store.js?v=5';
+import { fxCfg, sfx, buzz, cardHTML, backHTML, flyFrom, flyTo, ghost, rectOf, wait, K, reduced, confetti, countUp, ambient } from './fx.js?v=5';
+import { $, $$, esc, fmt, sheet, closeSheet, toast, avatarHTML } from './ui.js?v=5';
+import { think } from './think.js?v=5';
 
 const SNAP = 'alshilla.game.v1';
 const HAND_ORDER = [1, 0, 3, 2]; // كبة، بستوني، ديناري، سباتي: أحمر، أسود، أحمر، أسود
@@ -563,7 +563,7 @@ bindDrag();
   const tb = $('#gtable'); let tm = 0;
   const hide = () => { clearTimeout(tm); $('#gpeek').hidden = true; };
   tb.addEventListener('pointerdown', e => {
-    if (!G || !G.st || G.st.ct === 'trix' || !G.st.last || e.target.closest('.seat')) return;
+    if (!G || !G.st || G.st.ct === 'trix' || !G.st.last || e.target.closest('.seat') || $('#game').classList.contains('online')) return;
     tm = setTimeout(() => { const lt = G.st.last; $('#gpeek').innerHTML = `<b>آخر لطشة · أكلها ${esc(pName(lt.w))}</b>` + lt.t.map(x => `<div class="tc p${x.p}">${cardHTML(x.c)}</div>`).join(''); $('#gpeek').hidden = false; buzz(8); }, 260);
   });
   addEventListener('pointerup', hide); addEventListener('pointercancel', hide);

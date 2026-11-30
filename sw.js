@@ -1,6 +1,6 @@
 // الشلّة — عامل الخدمة: يجعل اللعب ضد البوتات يعمل بلا إنترنت
-const V = 'alshilla-v6';
-const CORE = ['./', 'index.html', 'app.css?v=6', 'app.js?v=6', 'engine.js?v=6', 'ai.js?v=6', 'game.js?v=6', 'store.js?v=6', 'cloud.js?v=6', 'data.js?v=6', 'fx.js?v=6', 'ui.js?v=6', 'think.js?v=6', 'bot-worker.js?v=6', 'net.js?v=6', 'online.js?v=6', 'pick.js?v=6', 'firebase-config.js?v=6', 'manifest.webmanifest', 'icon-192.png',
+const V = 'alshilla-v7';
+const CORE = ['./', 'index.html', 'app.css?v=7', 'app.js?v=7', 'engine.js?v=7', 'ai.js?v=7', 'game.js?v=7', 'store.js?v=7', 'cloud.js?v=7', 'data.js?v=7', 'fx.js?v=7', 'ui.js?v=7', 'think.js?v=7', 'bot-worker.js?v=7', 'net.js?v=7', 'online.js?v=7', 'pick.js?v=7', 'firebase-config.js?v=7', 'manifest.webmanifest', 'icon-192.png',
   ...['sand', 'emerald', 'sapphire', 'amber', 'garnet', 'amethyst', 'ivory', 'onyx'].map(t => `t-${t}.jpg`),
   ...['nizar', 'baeis', 'anas', 'majd', 'abuakar', 'habash', 'abuudai'].map(a => `a-${a}.jpg`)];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });

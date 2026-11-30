@@ -1,15 +1,15 @@
 // الشلّة — اللعب الأونلاين
 // صاحب الغرفة هو "المرجع": جهازه بيوزّع وبيشغّل البوتات وبيتحقق من الحركات بالخلفية.
 // كل لاعب بيوصله ورقه هو بس، وبيشوف الطاولة من حالة عامة بينشرها المرجع.
-import * as E from './engine.js?v=6';
-import * as A from './ai.js?v=6';
-import * as N from './net.js?v=6';
-import * as S from './store.js?v=6';
-import { think } from './think.js?v=6';
-import { showPick, hidePick, chooserHTML, doubleHTML } from './pick.js?v=6';
-import { PERSONAS, BOT_IDS, MODES, TABLES, REACTIONS } from './data.js?v=6';
-import { sfx, buzz, cardHTML, flyFrom, flyTo, rectOf, ambient, confetti, countUp, fxCfg, K, boardHTML, layoutBoard } from './fx.js?v=6';
-import { $, $$, esc, fmt, sheet, closeSheet, toast, avatarHTML } from './ui.js?v=6';
+import * as E from './engine.js?v=7';
+import * as A from './ai.js?v=7';
+import * as N from './net.js?v=7';
+import * as S from './store.js?v=7';
+import { think } from './think.js?v=7';
+import { showPick, hidePick, chooserHTML, doubleHTML, wasLong } from './pick.js?v=7';
+import { PERSONAS, BOT_IDS, MODES, TABLES, REACTIONS, EMOJIS } from './data.js?v=7';
+import { sfx, buzz, cardHTML, flyFrom, flyTo, rectOf, ambient, confetti, countUp, fxCfg, K, boardHTML, layoutBoard, banner } from './fx.js?v=7';
+import { $, $$, esc, fmt, sheet, closeSheet, toast, avatarHTML, histHTML, phrasesHTML } from './ui.js?v=7';
 
 let R = null;                 // الجلسة الحالية بالغرفة
 let hooks = { onExit() { }, friends: () => [], invite() { }, rules() { } };
@@ -24,18 +24,20 @@ const room = p => `rooms/${R.rid}${p ? '/' + p : ''}`;
 const CICON = { king: 'K♥', queens: 'Q', diamonds: '♦', ltoosh: '⧉', trix: '★', complex: '✷' };
 const POS = ['الأول', 'التاني', 'التالت', 'الرابع'];
 const botDelay = () => ({ slow: 1150, normal: 760, fast: 420 })[fxCfg.speed] || 760;
-const TURN_MS = 15000, AWAY_MS = 60000, CHOOSE_MS = 40000, DBL_MS = 20000, END_MS = 15000, QP_MS = 30000;
+const SPD = { fast: 8000, normal: 15000, slow: 30000 }, SPD_N = { fast: 'سريع', normal: 'عادي', slow: 'رايق' };
+const turnMs = () => SPD[R?.meta?.spd] || 15000;
+const AWAY_MS = 60000, CHOOSE_MS = 40000, DBL_MS = 20000, END_MS = 15000, QP_MS = 30000;
 
 /* ================= الدخول والخروج ================= */
 function mySeatObj() {
-  return { u: N.uid(), n: (P().name || P().username || 'لاعب').slice(0, 20), f: P().flag || '', l: S.level(), a: (P().avatar || '').length < 60000 ? (P().avatar || '') : '' };
+  return { u: N.uid(), n: (P().name || P().username || 'لاعب').slice(0, 20), f: P().flag || '', l: S.level(), fr: S.myFrame(), a: (P().avatar || '').length < 60000 ? (P().avatar || '') : '' };
 }
-export async function createRoom({ mode, pub = false, qp = false }) {
+export async function createRoom({ mode, pub = false, qp = false, spd = 'normal' }) {
   if (!await N.init()) throw new Error('net');
   let rid = null;
   for (let i = 0; i < 6 && !rid; i++) {
     const code = newCode();
-    const r = await N.txn(`rooms/${code}/meta`, cur => cur ? undefined : { host: N.uid(), mode, table: P().cfg.table || 'sand', pub: !!pub, qp: !!qp, st: 'wait', at: N.now(), code });
+    const r = await N.txn(`rooms/${code}/meta`, cur => cur ? undefined : { host: N.uid(), mode, table: P().cfg.table || 'sand', pub: !!pub, qp: !!qp, spd: SPD[spd] ? spd : 'normal', st: 'wait', at: N.now(), code });
     if (r.ok) rid = code;
   }
   if (!rid) throw new Error('code');
@@ -50,8 +52,9 @@ export async function joinRoom(code, { quiet = false } = {}) {
   const rid = String(code || '').trim().toUpperCase();
   const meta = await N.get(`rooms/${rid}/meta`);
   if (!meta) { if (!quiet) toast('ما في غرفة بهالكود'); return false; }
-  const seats = (await N.get(`rooms/${rid}/seats`)) || {};
   const me = N.uid();
+  if (await N.get(`rooms/${rid}/ban/${me}`)) { toast('مدير الغرفة طلّعك من هالغرفة'); return false; }
+  const seats = (await N.get(`rooms/${rid}/seats`)) || {};
   for (let s = 0; s < 4; s++) if (seats[s] && seats[s].u === me) { await N.update(`rooms/${rid}/seats/${s}`, { away: null }); await enter(rid, s); return true; }
   for (let s = 0; s < 4; s++) {
     const r = await N.txn(`rooms/${rid}/seats/${s}`, cur => {
@@ -60,8 +63,29 @@ export async function joinRoom(code, { quiet = false } = {}) {
     });
     if (r.ok) { await enter(rid, s); return true; }
   }
-  if (!quiet) toast(meta.st === 'wait' ? 'الغرفة مليانة' : 'اللعبة بلشت بهالغرفة');
-  return false;
+  if (quiet) return false;
+  toast((meta.st === 'wait' ? 'الغرفة مليانة' : 'اللعبة بلشت') + ' · دخلت تتفرّج 👁');
+  await enter(rid, 0, true); return true;
+}
+// تتفرّج بس: بتشوف الطاولة بدون ورق حدا
+export async function watchRoom(code) {
+  if (!await N.init()) throw new Error('net');
+  const rid = String(code || '').trim().toUpperCase(), meta = await N.get(`rooms/${rid}/meta`);
+  if (!meta) { toast('الغرفة انسكرت'); return false; }
+  if (await N.get(`rooms/${rid}/ban/${N.uid()}`)) { toast('مدير الغرفة طلّعك من هالغرفة'); return false; }
+  await enter(rid, 0, true); return true;
+}
+// ارجع للعبتك: آخر غرفة كنت قاعد فيها وما زالت شغالة
+const RKEY = 'alshilla.room';
+export async function resumeInfo() {
+  let rid = null; try { rid = (JSON.parse(localStorage.getItem(RKEY) || 'null') || {}).rid; } catch (e) { }
+  if (!rid || R || !await N.init()) return null;
+  try {
+    const meta = await N.get(`rooms/${rid}/meta`), seats = meta && await N.get(`rooms/${rid}/seats`);
+    if (!meta || meta.st === 'over' || !seats || !Object.values(seats).some(x => x && x.u === N.uid())) { localStorage.removeItem(RKEY); return null; }
+    const m = MODES.find(x => x.id === meta.mode) || MODES[0];
+    return { rid, name: m.name, wait: meta.st === 'wait' };
+  } catch (e) { return null; }
 }
 export async function quickPlay(mode) {
   if (!await N.init()) throw new Error('net');
@@ -76,17 +100,21 @@ export function lobby(cb) {
   return () => off();
 }
 
-async function enter(rid, seat) {
+async function enter(rid, seat, spec = false) {
   if (R) await leave(false);
-  R = { rid, me: N.uid(), seat, meta: null, seats: {}, pres: {}, pub: null, hand: [], subs: [], seq: 0, q: [], busy: false, sel: null, host: null, sheetKey: '', t0: Date.now(), xpDone: {}, hostGone: 0 };
-  await N.set(room('pres/' + R.me), { s: seat, at: N.now() }); N.onDisc(room('pres/' + R.me), null);
-  openScreen();
+  R = { rid, me: N.uid(), seat, spec, watchers: 0, meta: null, seats: {}, pres: {}, pub: null, hand: [], subs: [], seq: 0, q: [], busy: false, sel: null, host: null, sheetKey: '', t0: Date.now(), xpDone: {}, hostGone: 0 };
+  const wh = { rid, spec, at: N.now() };
+  if (spec) { await N.set(room('watch/' + R.me), { n: (P().name || '').slice(0, 20), at: N.now() }); N.onDisc(room('watch/' + R.me), null); }
+  else { await N.set(room('pres/' + R.me), { s: seat, at: N.now() }); N.onDisc(room('pres/' + R.me), null); try { localStorage.setItem(RKEY, JSON.stringify({ rid, at: Date.now() })); } catch (e) { } }
+  N.set('where/' + R.me, wh).catch(() => { }); N.onDisc('where/' + R.me, null);
+  openScreen(); $('#game').classList.toggle('spec', spec);
   const sub = f => R.subs.push(f);
+  sub(N.on(room('watch'), v => { if (!R) return; R.watchers = v ? Object.keys(v).length : 0; renderHud(); }));
   sub(N.on(room('meta'), onMeta));
   sub(N.on(room('seats'), onSeats));
   sub(N.on(room('pres'), onPres));
   sub(N.on(room('pub'), v => v && v.j && enqueue(JSON.parse(v.j))));
-  sub(N.on(room('hand/' + R.me), v => {
+  if (!spec) sub(N.on(room('hand/' + R.me), v => {
     if (!R) return; R.hand = v ? JSON.parse(v) : [];
     if (!R.busy) { renderHand(); markLegal(); }
     // الورق وصل بعد ما انفتحت شاشة الاختيار أو التدبيل؟ منعيد فتحها بالورق
@@ -98,12 +126,15 @@ async function enter(rid, seat) {
 export async function leave(ask = true) {
   if (!R) return;
   const ph = R.pub?.phase, playing = R.meta?.st === 'play' && ph !== 'over';
-  if (ask && playing) {
+  if (ask && playing && !R.spec) {
     return sheet(`<h2>بدك تطلع؟</h2><p>إذا طلعت هلق ما بتاخد خبرة على هاللعبة، وبعد دقيقة بيكمّل بوت مكانك.</p><div class="row"><button class="btn danger" data-y="1">طلاع</button><button class="btn ghost" data-n="1">رجوع</button></div>`,
       { cls: 'compact', onClick: e => { if (e.target.closest('[data-n]')) return closeSheet(); if (e.target.closest('[data-y]')) { closeSheet(); leave(false); } } });
   }
   const r = R; R = null;
   r.subs.forEach(f => { try { f(); } catch (e) { } }); clearInterval(r.tick); stopHost(r);
+  if (!r.spec) try { localStorage.removeItem(RKEY); } catch (e) { }
+  try { await N.cancelDisc('where/' + r.me); await N.remove('where/' + r.me); } catch (e) { }
+  if (r.spec) { try { await N.cancelDisc(`rooms/${r.rid}/watch/${r.me}`); await N.remove(`rooms/${r.rid}/watch/${r.me}`); } catch (e) { } closeSheet(); closeScreen(); hooks.onExit(); return; }
   try {
     await N.cancelDisc(`rooms/${r.rid}/pres/${r.me}`); await N.remove(`rooms/${r.rid}/pres/${r.me}`);
     if (r.meta?.st === 'wait' || r.meta?.st === 'over' || r.pub?.phase === 'over') {
@@ -132,9 +163,10 @@ function onSeats(s) {
   if (!R) return;
   R.seats = s || {};
   const mine = R.seats[R.seat];
-  if (!mine || (mine.u && mine.u !== R.me) || mine.b) {
-    if (R.meta && R.meta.st === 'wait') { toast('انطلعت من الغرفة'); return leave(false); }
-    if (mine && mine.b) { toast('بوت أخد مكانك'); return leave(false); }
+  if (!R.spec && (!mine || (mine.u && mine.u !== R.me) || mine.b)) {
+    const out = msg => N.get(room('ban/' + R.me)).then(b => { if (!R) return; toast(b ? 'مدير الغرفة طلّعك من الغرفة' : msg); try { b && localStorage.removeItem(RKEY); } catch (e) { } leave(false); });
+    if (R.meta && R.meta.st === 'wait') return out('انطلعت من الغرفة');
+    if (mine && mine.b) return out('بوت أخد مكانك');
   }
   renderSeats(); if (R.meta?.st === 'wait') renderWait();
   if (R.host) hostSeats();
@@ -169,12 +201,12 @@ async function claimHost() {
 const vp = s => (s - R.seat + 4) % 4;          // مكان المقعد على شاشتي
 const abs = v => (v + R.seat) % 4;
 const seatOf = uid => { for (let s = 0; s < 4; s++) if (R.seats[s] && R.seats[s].u === uid) return s; return -1; };
-const sName = s => { const x = R.seats[s]; return !x ? '' : x.b ? PERSONAS[x.b].name : s === R.seat ? (P().name || 'إنت') : x.n || 'لاعب'; };
-const sAv = s => { const x = R.seats[s]; return !x ? '' : x.b ? `a-${PERSONAS[x.b].av}.jpg` : s === R.seat ? P().avatar : x.a || ''; };
+const sName = s => { const x = R.seats[s]; return !x ? '' : x.b ? PERSONAS[x.b].name : s === R.seat && !R.spec ? (P().name || 'إنت') : x.n || 'لاعب'; };
+const sAv = s => { const x = R.seats[s]; return !x ? '' : x.b ? `a-${PERSONAS[x.b].av}.jpg` : s === R.seat && !R.spec ? P().avatar : x.a || ''; };
 const team = () => !!MODES.find(m => m.id === R.meta?.mode)?.team;
 function openScreen() {
   document.body.classList.add('ingame'); $('#game').hidden = false;
-  const t = TABLES.find(x => x.id === (R.meta?.table || P().cfg.table)) || TABLES[0];
+  const t = TABLES.find(x => x.id === P().cfg.table) || TABLES[0];
   $('#gbg').src = `t-${t.id}.jpg`; $('#gtable').dataset.table = t.id; $('#gtable').style.setProperty('--bk1', t.bk);
   ambient($('#gfx'), t);
   $('#gtrick').innerHTML = ''; $('#gboard').innerHTML = ''; $('#gboard').hidden = true; $('#ghand').innerHTML = ''; $('#gbub').innerHTML = '';
@@ -188,13 +220,13 @@ function renderHud() {
   const pub = R.pub, m = MODES.find(x => x.id === R.meta?.mode) || MODES[0];
   if (!pub || R.meta?.st === 'wait') {
     $('#gtitle').textContent = m.name;
-    $('#gsub').textContent = (R.meta?.pub ? 'غرفة عامة' : 'غرفة خاصة') + ' · ' + (R.meta?.code || '');
+    $('#gsub').textContent = (R.meta?.pub ? 'غرفة عامة' : 'غرفة خاصة') + ' · ' + SPD_N[R.meta?.spd || 'normal'] + (R.watchers ? ` · 👁 ${R.watchers}` : '');
     $('#gscorebtn').innerHTML = `<span class="tm"><small>الكود</small><b class="code">${esc(R.meta?.code || '')}</b></span>`;
     return;
   }
-  const own = pub.kingdom === R.seat ? 'مملكتك' : 'مملكة ' + sName(pub.kingdom);
+  const own = (pub.kingdom === R.seat && !R.spec ? 'مملكتك' : 'مملكة ' + sName(pub.kingdom)) + (R.watchers ? ` · 👁 ${R.watchers}` : '');
   $('#gtitle').innerHTML = pub.ct && pub.phase !== 'choose' ? `<i class="ci ${pub.ct}">${CICON[pub.ct]}</i>${E.CNAME[pub.ct]}` : esc(own);
-  $('#gsub').textContent = pub.ct && pub.phase !== 'choose' ? own : pub.kingdom === R.seat ? 'اختار التسماية' : 'عم يختار التسماية…';
+  $('#gsub').textContent = pub.ct && pub.phase !== 'choose' ? own : pub.kingdom === R.seat && !R.spec ? 'اختار التسماية' : 'عم يختار التسماية…';
   const t = totals();
   $('#gscorebtn').innerHTML = pub.team
     ? `<span class="tm us"><small>نحن</small><b>${fmt(t[R.seat] + t[(R.seat + 2) % 4])}</b></span><span class="tm them"><small>هم</small><b>${fmt(t[(R.seat + 1) % 4] + t[(R.seat + 3) % 4])}</b></span>`
@@ -212,14 +244,14 @@ function renderSeats() {
     if (!x) { el.innerHTML = `<button class="av empty" data-seat="${v}" aria-label="كرسي فاضي"><span class="plus">＋</span></button><div class="meta"><div class="pill">${wait ? 'ادعُ' : ''}</div></div><div class="tags"></div>`; el.classList.add('vacant'); continue; }
     el.classList.remove('vacant');
     const nm = sName(s), off = x.u && !R.pres[x.u] && x.u !== R.me;
-    el.innerHTML = `<button class="av ${off ? 'off' : ''}" data-seat="${v}" aria-label="${esc(nm)}">${avatarHTML(sAv(s), nm[0])}<svg class="ring" viewBox="0 0 60 60"><circle cx="30" cy="30" r="27"/></svg><span class="cnt"></span>${x.b ? '<i class="botb">بوت</i>' : ''}${R.meta?.host === x.u ? '<i class="hostb">♛</i>' : ''}</button><div class="meta"><div class="pill">${esc(nm)}</div>${tm && s === (R.seat + 2) % 4 ? '<div class="mate-l">شريكك</div>' : ''}<div class="sc"></div></div><div class="tags"></div>`;
+    el.innerHTML = `<button class="av ${off ? 'off' : ''}" data-seat="${v}" aria-label="${esc(nm)}">${avatarHTML(sAv(s), nm[0], /^[a-z]{1,8}$/.test(x.fr || '') ? 'fr-' + x.fr : '')}<svg class="ring" viewBox="0 0 60 60"><circle cx="30" cy="30" r="27"/></svg><span class="cnt"></span>${x.b ? '<i class="botb">بوت</i>' : ''}${R.meta?.host === x.u ? '<i class="hostb">♛</i>' : ''}</button><div class="meta"><div class="pill">${esc(nm)}</div>${tm && !R.spec && s === (R.seat + 2) % 4 ? '<div class="mate-l">شريكك</div>' : ''}<div class="sc"></div></div><div class="tags"></div>`;
     updateSeat(s);
   }
 }
 function updateSeat(s) {
   const el = $('#seat' + vp(s)); if (!el || !el.querySelector('.cnt') || !R.pub) return;
   const p = R.pub, n = p.counts ? p.counts[s] : 0, cnt = el.querySelector('.cnt');
-  cnt.textContent = n; cnt.hidden = !n || s === R.seat;
+  cnt.textContent = n; cnt.hidden = !n || (s === R.seat && !R.spec);
   el.querySelector('.sc').textContent = p.team ? '' : fmt(totals()[s]);
   const tags = [];
   for (const k in p.dbl || {}) if (p.dbl[k] === s && !(p.played || []).includes(+k)) tags.push(`<span class="mini dbl">${cardHTML(+k)}</span>`);
@@ -251,7 +283,7 @@ export function layoutHand() {
   const W = box.clientWidth - 30, w = cards[0].offsetWidth || 80, step = n > 1 ? Math.min(w * .66, (W - w) / (n - 1)) : 0, x0 = 15 + (W - (step * (n - 1) + w)) / 2, mid = (n - 1) / 2;
   cards.forEach((el, i) => { const k = i - mid; el.style.left = (x0 + i * step) + 'px'; el.style.zIndex = i + 1; el.style.setProperty('--rot', (k * 1.1).toFixed(2) + 'deg'); el.style.setProperty('--arc', (k * k * .3).toFixed(1) + 'px'); });
 }
-const myTurn = () => R && R.pub && R.pub.phase === 'play' && R.pub.turn === R.seat && !R.sent && !R.busy;
+const myTurn = () => R && !R.spec && R.pub && R.pub.phase === 'play' && R.pub.turn === R.seat && !R.sent && !R.busy;
 function legalNow() {
   const p = R.pub; if (!myTurn()) return null;
   return E.legal({ ct: p.ct, trick: p.trick || [], board: p.board, hands: { [R.seat]: R.hand } }, R.seat);
@@ -271,11 +303,13 @@ function renderBar() {
   $('#gclaim').hidden = !(p && p.phase === 'play' && p.claimable && !R.claimSent);
   if (R.meta?.st === 'wait') {
     const n = Object.values(R.seats).filter(Boolean).length;
+    if (R.spec) { setStatus('عم تتفرّج · ناطرين يبلّشوا'); return; }
     if (R.host) { setStatus(''); bar.insertAdjacentHTML('beforeend', `<button class="btn obtn" data-on="start">${n < 4 ? 'ابدأ (البوتات بتعبي الفاضي)' : 'ابدأ'}</button>`); }
     else setStatus(R.meta.qp ? 'عم ندوّر على لاعبين…' : 'ناطرين صاحب الغرفة يبدأ');
     bar.insertAdjacentHTML('beforeend', `<button class="btn ghost obtn sm2" data-on="invite">ادعُ أصدقاء</button>`);
     return;
   }
+  if (R.spec) { bar.insertAdjacentHTML('beforeend', `<button class="btn ghost obtn sm2" data-on="leave">طلاع</button>`); return setStatus('عم تتفرّج 👁'); }
   if (!p) return setStatus('');
   const awayS = Object.keys(p.away || {}).map(Number);
   const waitingAway = awayS.find(s => (p.phase === 'play' && p.turn === s) || (p.phase === 'choose' && p.kingdom === s) || (p.phase === 'double' && p.pend && p.pend[s]));
@@ -308,7 +342,14 @@ async function drain() {
     const pub = R.q.shift();
     if (pub.seq <= R.seq && pub.gid === R.pub?.gid) continue;
     const prev = R.pub, anim = prev && pub.gid === prev.gid && pub.seq === R.seq + 1 && pub.ev;
+    const wasMine = prev && prev.phase === 'play' && prev.turn === R.seat;
     R.pub = pub; R.seq = pub.seq; R.pubAt = Date.now();
+    if (!R.spec && pub.phase === 'play' && pub.turn === R.seat && !wasMine && (!pub.ev || pub.ev.p !== R.seat || pub.ct === 'trix')) { sfx('turn'); buzz(30); }
+    if (pub.ev && pub.ev.k === 'deal' && pub.gid === R.kgid ? R.kOwner !== pub.kingdom : pub.ev && pub.ev.k === 'deal') {
+      R.kgid = pub.gid; R.kOwner = pub.kingdom;
+      const left = E.CONTRACTS[pub.variant].length - (pub.used[pub.kingdom] || []).length;
+      setTimeout(() => R && banner(pub.kingdom === R.seat && !R.spec ? 'مملكتك' : 'مملكة ' + sName(pub.kingdom), left === E.CONTRACTS[pub.variant].length ? (left === 2 ? 'تسمايتين' : `${left} تسمايات`) : left === 1 ? 'آخر تسماية' : `بقيله ${left}`), 450);
+    }
     if (pub.ev && pub.ev.k === 'play' && pub.ev.p === R.seat) R.sent = null;
     if (anim) await animate(prev, pub); else renderAll();
     track(pub, anim ? prev : null);
@@ -353,7 +394,9 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
 // إحصائياتي وألقابي من الأحداث (كل لاعب بيحسب لحاله)
 function track(p, prev) {
-  const ev = p.ev, st = S.P.stats, me = R.seat; if (!ev) return;
+  const ev = p.ev, st = S.P.stats, me = R.seat; if (!ev || R.spec) return;
+  const done = (() => { try { return JSON.parse(localStorage.getItem('alshilla.xpg') || '{}'); } catch (e) { return {}; } })();
+  const mark = k => { done[k] = Date.now(); for (const x in done) if (Date.now() - done[x] > 864e5) delete done[x]; try { localStorage.setItem('alshilla.xpg', JSON.stringify(done)); } catch (e) { } };
   if (ev.k === 'play' && ev.trick && ev.w !== me && !(p.team && ev.w === (me + 2) % 4)) {
     const mine = ev.trick.find(x => x.p === me);
     if (mine && ev.lost <= -25) { if (mine.c === E.KH && E.flags(p.ct).k) st.dumpK = (st.dumpK || 0) + 1; else if (E.isQ(mine.c) && E.flags(p.ct).q) st.dumpQ = (st.dumpQ || 0) + 1; }
@@ -361,14 +404,15 @@ function track(p, prev) {
   if (ev.k === 'play' && ev.p === me && ev.fin === 1) st.trixFirst = (st.trixFirst || 0) + 1;
   if (ev.k === 'play' && (ev.bon || []).some(([d]) => d === me)) st.dblWin = (st.dblWin || 0) + 1;
   if (ev.k === 'claim' && ev.p === me) st.claims = (st.claims || 0) + 1;
+  if (ev.k === 'play' && ev.trick && ev.w === me && E.flags(p.ct).k && ev.trick.some(x => x.c === E.KH)) st.kEat = (st.kEat || 0) + 1;
+  if (ev.k === 'end' && p.lastCt && p.lastDs && !done['d' + p.gid + ':' + p.dealNo]) { mark('d' + p.gid + ':' + p.dealNo); S.dealStat(p.lastCt, p.lastDs[me]); }
   if (ev.k === 'end' && p.ct === 'ltoosh' && p.lastDs && p.lastDs[me] === 0) st.cleanL = (st.cleanL || 0) + 1;
-  const done = (() => { try { return JSON.parse(localStorage.getItem('alshilla.xpg') || '{}'); } catch (e) { return {}; } })();
-  const mark = k => { done[k] = Date.now(); for (const x in done) if (Date.now() - done[x] > 864e5) delete done[x]; try { localStorage.setItem('alshilla.xpg', JSON.stringify(done)); } catch (e) { } };
   if (ev.k === 'end' && !done[p.gid + ':' + p.dealNo]) { mark(p.gid + ':' + p.dealNo); S.gainXP(15); }
   if (p.phase === 'over' && !done[p.gid]) {
     mark(p.gid);
     const won = wonGame(p);
     st.games++; if (won) st.wins++; P().ostats = P().ostats || { g: 0, w: 0 }; P().ostats.g++; if (won) P().ostats.w++;
+    if (p.team) S.mateStat(sName((me + 2) % 4), won);
     S.gainXP((p.variant === 'trix' ? 70 : 45) + (won ? 100 : 0));
     if (won) { confetti(); sfx('win'); }
   }
@@ -386,6 +430,7 @@ function phaseSheets() {
   const key = p.gid + ':' + p.dealNo + ':' + p.phase + ':' + (p.phase === 'double' ? !!(p.pend && p.pend[R.seat]) : '') + (p.phase === 'end' ? !!(p.ack && p.ack[R.seat]) : '');
   if (key === R.sheetKey) return;
   R.sheetKey = key; R.sheetHandN = R.hand.length;
+  if (R.spec) { hidePick(); return p.phase === 'over' ? overSheet() : closeSheet(); }
   if (p.phase === 'choose' && p.kingdom === R.seat) return chooser();
   if (p.phase === 'double' && p.pend && p.pend[R.seat]) return doubler();
   if (p.phase === 'end') { hidePick(); return endSheet(); }
@@ -402,8 +447,8 @@ function bigHand(markable = [], on = {}) {
 const CDESC = { king: 'الشايب ♥ عليه ‎-75', queens: 'كل بنت عليها ‎-25', diamonds: 'كل ديناري عليها ‎-10', ltoosh: 'كل لطشة عليها ‎-15', trix: 'الأول ‎+200 والتاني ‎+150', complex: 'كل العقوبات مع بعض' };
 function chooser() {
   const p = R.pub;
-  showPick(chooserHTML({ title: 'مملكتك · اختار التسماية', all: E.CONTRACTS[p.variant], used: p.used[R.seat] || [], CNAME: E.CNAME, CICON, CDESC }), e => {
-    const b = e.target.closest('[data-ct]'); if (!b || b.disabled) return; buzz(8); hidePick(); send('ct', b.dataset.ct);
+  showPick(chooserHTML({ title: 'اختار التسماية', all: E.CONTRACTS[p.variant], used: p.used[R.seat] || [], CNAME: E.CNAME, CICON, CDESC }), e => {
+    const b = e.target.closest('[data-ct]'); if (!b || b.disabled || wasLong(b)) return; buzz(8); hidePick(); send('ct', b.dataset.ct);
   });
 }
 function doubler() {
@@ -428,12 +473,12 @@ function endSheet() {
     { dismiss: false, cls: 'compact', onClick: e => { if (!e.target.closest('[data-next]')) return; send('ack', 1); e.target.closest('[data-next]').outerHTML = '<p class="note" style="text-align:center">ناطرين الباقيين…</p>'; } });
 }
 function overSheet() {
-  const p = R.pub, won = wonGame(p), s = p.scores;
+  const p = R.pub, won = !R.spec && wonGame(p), s = p.scores;
   const tie = p.team ? s[R.seat] + s[(R.seat + 2) % 4] === s[(R.seat + 1) % 4] + s[(R.seat + 3) % 4] : false;
   const order = [0, 1, 2, 3].sort((a, b) => s[b] - s[a]);
   const body = p.team ? teamRows(null, s) : order.map((x, i) => `<div class="erow ${i === 0 ? 'win' : ''}">${avatarHTML(sAv(x), sName(x)[0], 'sm')}<span class="en">${i + 1}. ${esc(sName(x))}</span><b>${fmt(s[x])}</b></div>`).join('');
-  sheet(`<div class="over ${won ? 'won' : 'lost'}"><h2>${won ? 'مبروك الفوز! 🎉' : tie ? 'تعادل' : 'تدرّب منيح'}</h2>${body}<p class="xpg">+${(p.variant === 'trix' ? 70 : 45) + (won ? 100 : 0)} خبرة</p>
-    <div class="row">${R.host ? '<button class="btn" data-o="again">جولة كمان</button>' : '<p class="note">ناطرين صاحب الغرفة لجولة كمان…</p>'}<button class="btn ghost" data-o="exit">طلاع</button></div></div>`,
+  sheet(`<div class="over ${won ? 'won' : 'lost'}"><h2>${R.spec ? 'خلصت اللعبة' : won ? 'مبروك الفوز! 🎉' : tie ? 'تعادل' : 'تدرّب منيح'}</h2>${body}${R.spec ? '' : `<p class="xpg">+${(p.variant === 'trix' ? 70 : 45) + (won ? 100 : 0)} خبرة</p>`}
+    <div class="row">${R.spec ? '' : R.host ? '<button class="btn" data-o="again">جولة كمان</button>' : '<p class="note">ناطرين صاحب الغرفة لجولة كمان…</p>'}<button class="btn ghost" data-o="exit">طلاع</button></div></div>`,
     { dismiss: false, cls: 'compact', onClick: e => { const b = e.target.closest('[data-o]'); if (!b) return; closeSheet(); if (b.dataset.o === 'again') hostRestart(); else leave(false); } });
 }
 
@@ -448,7 +493,7 @@ function renderWait() {
 /* ================= أفعال اللاعب ================= */
 function send(k, d) { if (!R) return; N.push(room('mv'), { u: R.me, k, d: d ?? null, at: N.now() }); }
 export function tapCard(c) {
-  if (!R || !R.pub || R.pub.phase !== 'play') return;
+  if (!R || R.spec || !R.pub || R.pub.phase !== 'play') return;
   const L = legalNow(), el = $(`#ghand [data-c="${c}"]`);
   if (!L) { R.sel = R.sel === c ? null : c; markLegal(); return; }
   if (!L.includes(c)) { buzz(25); sfx('bad'); if (el) { el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); } setStatus(R.pub.ct === 'trix' ? 'هالورقة ما بتنبني هلق' : 'لازم تلعب ' + E.SN[E.suit(R.pub.trick[0].c)], false, true); setTimeout(renderBar, 1600); return; }
@@ -477,7 +522,8 @@ function playCard(c) {
 export const justDragged = () => R && R.dragged && Date.now() - R.dragged < 350;
 export function claim() { if (!R || R.claimSent) return; R.claimSent = true; send('claim', 1); setTimeout(() => R && (R.claimSent = false), 3000); }
 export function reactions() {
-  sheet(`<h3>ردّ سريع</h3><div class="reacts">${REACTIONS.map(r => `<button data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>`, { cls: 'compact', onClick: e => {
+  if (R.spec) return;
+  sheet(phrasesHTML(REACTIONS, EMOJIS), { cls: 'compact phs', onClick: e => {
     const b = e.target.closest('[data-r]'); if (!b) return; closeSheet(); N.push(room('rx'), { s: R.seat, t: b.dataset.r, at: N.now() }); } });
 }
 export function share() {
@@ -496,14 +542,17 @@ export function menu(settingsHTML) {
 export function scores() {
   const p = R.pub; if (!p) return;
   const t = totals(), cols = p.team ? ['نحن', 'هم'] : [0, 1, 2, 3].map(sName), row = d => p.team ? [d[R.seat] + d[(R.seat + 2) % 4], d[(R.seat + 1) % 4] + d[(R.seat + 3) % 4]] : d;
-  sheet(`<h2>النتايج</h2>${p.team ? teamRows(null, t) : ''}<div class="scroll"><table class="hist"><thead><tr><th>المملكة</th><th>التسماية</th>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>
-    ${(p.hist || []).map(r => `<tr><td>${esc(sName(r.o))}</td><td>${E.CNAME[r.ct]}</td>${row(r.ds).map(v => `<td>${fmt(v)}</td>`).join('')}</tr>`).join('')}
-    <tr class="tot"><td></td><td>المجموع</td>${row(t).map(v => `<td>${fmt(v)}</td>`).join('')}</tr></tbody></table></div>`, { cls: 'compact' });
+  sheet(`<h2>النتايج</h2>${p.team ? teamRows(null, t) : ''}${histHTML({ hist: p.hist || [], cols, row, name: sName, total: t, CNAME: E.CNAME, CICON })}`, { cls: 'compact' });
 }
 // ضغطة على كرسي: صاحب الغرفة بيدير الكراسي بالانتظار، وغير هيك ردود سريعة
 export function seatTap(v) {
   if (!R) return;
   const s = abs(v), x = R.seats[s];
+  if (R.spec) return;
+  if (R.host && R.meta?.st !== 'wait' && x && x.u && x.u !== R.me) {
+    return sheet(`<h2>${esc(sName(s))}</h2><div class="col"><button class="btn" data-k="r">ردود سريعة</button><button class="btn danger" data-k="kick">اطرده وحط بوت</button></div>`, { cls: 'compact', onClick: e => {
+      const b = e.target.closest('[data-k]'); if (!b) return; closeSheet(); if (b.dataset.k === 'r') return reactions(); kickSeat(s); } });
+  }
   if (R.meta?.st !== 'wait' || !R.host) { if (x || R.meta?.st !== 'wait') return reactions(); return inviteSheet(); }
   const btn = (k, t, cls = 'ghost') => `<button class="btn ${cls}" data-sm="${k}">${t}</button>`;
   let body = '';
@@ -515,11 +564,19 @@ export function seatTap(v) {
     const b = e.target.closest('[data-sm]'); if (!b) return; const k = b.dataset.sm; closeSheet();
     if (k === 'invite') return inviteSheet();
     if (k === 'bot') { const used = Object.values(R.seats).filter(y => y && y.b).map(y => y.b); const id = BOT_IDS.filter(b => !used.includes(b)).sort(() => Math.random() - .5)[0]; await N.set(room('seats/' + s), { b: id }); }
-    if (k === 'free' || k === 'kick') await N.remove(room('seats/' + s));
+    if (k === 'kick') return kickSeat(s);
+    if (k === 'free') await N.remove(room('seats/' + s));
     if (k === 'move') { const mine = R.seats[R.seat]; await N.update(room('seats'), { [s]: mine, [R.seat]: null }); await moveSelf(s); }
     if (k === 'swap') { const mine = R.seats[R.seat]; await N.update(room('seats'), { [s]: mine, [R.seat]: x }); await moveSelf(s); }
     lobbyFree();
   } });
+}
+// الطرد: المدير بيطلّعه وما بيقدر يرجع لنفس الغرفة
+async function kickSeat(s) {
+  const x = R.seats[s]; if (!R.host || !x || !x.u || x.u === R.me) return;
+  await N.set(room('ban/' + x.u), true);
+  if (R.meta?.st === 'wait') { await N.remove(room('seats/' + s)); lobbyFree(); } else hostToBot(s);
+  toast(`طلّعت ${esc(sName(s))}`);
 }
 async function moveSelf(s) { R.seat = s; await N.set(room('pres/' + R.me), { s, at: N.now() }); renderSeats(); renderWait(); }
 export function inviteSheet() {
@@ -537,6 +594,7 @@ export function barAction(k, s) {
   if (k === 'start' && R.host) return hostStart();
   if (k === 'share') return share();
   if (k === 'invite') return inviteSheet();
+  if (k === 'leave') return leave(false);
   if (k === 'bot' && R.host) return hostToBot(+s);
   if (k === 'sub') return inviteSheet();
 }
@@ -639,7 +697,7 @@ function publish() {
     gid: m.gid, seq: ++m.seq, mode: m.mode, variant: m.variant, team: m.team, phase: m.phase, kingdom: m.kingdom, dealNo: m.dealNo, total: m.total,
     used: m.used, scores: m.scores, hist: m.hist, lastDs: m.lastDs, lastCt: m.lastCt,
     ct: st ? st.ct : null, ds: st ? st.ds : null, turn: st ? st.turn : null, trick: st ? st.trick : [], board: st ? st.board : null, dbl: st ? st.dbl : {}, shown: st ? st.shown || null : null,
-    finish: st ? st.finish : [], played: st ? st.played : [], counts: hands ? hands.map(h => h.length) : [0, 0, 0, 0],
+    finish: st ? st.finish : [], played: st ? st.played : [], last: st ? st.last : null, counts: hands ? hands.map(h => h.length) : [0, 0, 0, 0],
     claimable: !!m.claimable, ev: m.ev, pend: m.pend, ack: m.ack, tl: m.dl ? Math.max(0, m.dl - now) : 0,
     away: Object.fromEntries(Object.entries(m.away).map(([s, t]) => [s, Math.max(0, t - now)])),
   };
@@ -650,7 +708,9 @@ function publish() {
   N.update(room(), upd);
 }
 function hostDeal() {
-  const m = M(); m.dealNo++; m.hands = E.dealCards(); m.st = null; m.phase = 'choose'; m.claimable = false; m.pend = {}; m.ack = {}; m.ev = { k: 'deal' };
+  const m = M(); m.dealNo++; m.hands = E.dealCards();
+  if (m.dealNo === 1) m.kingdom = m.hands.findIndex(h => h.includes(E.cid(1, 7))); // أول مملكة: اللي معه سبعة الكبة
+  m.st = null; m.phase = 'choose'; m.claimable = false; m.pend = {}; m.ack = {}; m.ev = { k: 'deal' };
   hostChooseWait();
 }
 function hostChooseWait() {
@@ -707,8 +767,8 @@ function hostStep() {
     botMove(p).then(c => { if (H() && H().tok === tok) hLater(() => hostPlay(p, c), Math.max(0, botDelay() - (performance.now() - t0))); });
     return;
   }
-  m.dl = Date.now() + TURN_MS; publish();
-  hLater(() => botMove(p, 40).then(c => { if (M() === m && m.st === st && st.turn === p) hostPlay(p, c); }), TURN_MS + 300); // خلص وقته: النظام بيلعب عنه
+  m.dl = Date.now() + turnMs(); publish();
+  hLater(() => botMove(p, 40).then(c => { if (M() === m && m.st === st && st.turn === p) hostPlay(p, c); }), turnMs() + 300); // خلص وقته: النظام بيلعب عنه
 }
 async function botMove(p, budget = 75) {
   const m = M(), st = m.st, L = E.legal(st, p); if (!L.length) return null; if (L.length === 1) return L[0];
@@ -717,6 +777,7 @@ async function botMove(p, budget = 75) {
     const w = E.trickWinner(st.trick), mate = (p + 2) % 4, risky = w.p === mate || !st.trick.some(x => x.p === mate);
     if (risky) { const safe = ev.filter(e => !E.penParts(st, e.c).pen); if (safe.length && safe.length < ev.length) ev = safe; }
   }
+  if (m.team) { st.team = true; ev = A.teamLead(st, p, ev); if (!st.trick.length) return ev[0].c; }
   const best = ev[0].v, near = ev.filter(e => e.v >= best - 1.5).map(e => e.c), style = m.seats[p].b ? PERSONAS[m.seats[p].b]?.style : null;
   if (near.length > 1 && style === 'high') return near.sort((a, b) => E.rank(b) - E.rank(a))[0];
   if (near.length > 1 && style === 'low') return near.sort((a, b) => E.rank(a) - E.rank(b))[0];
@@ -769,7 +830,7 @@ function hostAck(s) {
 function hostNext() {
   const m = M(); if (!m || m.phase !== 'end') return;
   if (m.dealNo >= m.total) { m.phase = 'over'; m.ev = { k: 'over' }; m.dl = 0; publish(); N.update(room('meta'), { st: 'over' }); return; }
-  if (m.used[m.kingdom].length === E.CONTRACTS[m.variant].length) m.kingdom++;
+  if (m.used[m.kingdom].length === E.CONTRACTS[m.variant].length) m.kingdom = (m.kingdom + 1) % 4;
   hostDeal();
 }
 function hostMove(v) {
@@ -785,3 +846,15 @@ function hostMove(v) {
 addEventListener('resize', () => { if (R) layoutHand(); });
 
 addEventListener('resize', () => { if (R && R.pub && R.pub.ct === 'trix') layoutBoard(); });
+
+// ضغطة مطوّلة على وسط الطاولة: آخر لطشة
+(() => {
+  let tm = 0; const hide = () => { clearTimeout(tm); if (R) $('#gpeek').hidden = true; };
+  $('#gtable').addEventListener('pointerdown', e => {
+    if (!R || !R.pub || R.pub.ct === 'trix' || !R.pub.last || e.target.closest('.seat') || e.target.closest('#gpick')) return;
+    tm = setTimeout(() => { const lt = R.pub.last; $('#gpeek').innerHTML = `<b>آخر لطشة · أكلها ${esc(sName(lt.w))}</b>` + lt.t.map(x => `<div class="tc p${vp(x.p)}">${cardHTML(x.c)}</div>`).join(''); $('#gpeek').hidden = false; buzz(8); }, 260);
+  });
+  addEventListener('pointerup', hide); addEventListener('pointercancel', hide);
+})();
+export const spectating = () => !!(R && R.spec);
+export const speeds = SPD_N;

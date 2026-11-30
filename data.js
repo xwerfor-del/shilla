@@ -31,7 +31,10 @@ export const PERSONAS = {
 };
 export const BOT_IDS = Object.keys(PERSONAS);
 
-export const REACTIONS = ['يا سلام!', 'عليّ الطلاق ما معي', 'صحّة!', 'ركّز يا رجل', 'هاي لعبة؟', 'خلصت عليكم', 'يلا بسرعة', 'الله يعين'];
+export const REACTIONS = ['كب إيدك', 'فرش ههههه', 'أكلو', 'شال التسماية', 'ماتعرف تلعب', 'تدرب منيح', 'سلم على وضحه', 'ساڤا', 'ڤيرنا',
+  'مالي علاقه', 'اللعب اونو', 'مالك فيها', 'بعصها', 'عاش يا وحش', 'يا حرام', 'ركّز معي', 'هاتها', 'شو هالحظ',
+  'لعبة حلوة', 'سامحني', 'استعجل شوي', 'طيّب خاطرك'];
+export const EMOJIS = ['😂', '😡', '👏', '🔥', '😴', '🤝'];
 
 export const TABLES = [
   { id: 'sand', bk: '#7A4A22', name: 'الرمل الصحراوي', lv: 1, fx: 'dust', pc: '#F3D49B' },
@@ -117,3 +120,9 @@ export const SY_FLAG = '<svg viewBox="0 0 30 20" class="flagsvg" aria-label="س�
 export const flagHTML = cc => cc === 'SY' ? SY_FLAG : `<span class="flagemoji">${flagEmoji(cc)}</span>`;
 
 export const BANNED = ['admin', 'support', 'alshilla', 'moderator', 'fuck', 'shit', 'sex', 'porn', 'كس', 'طيز', 'شرموط', 'عرص', 'منيك', 'قحب'];
+
+// إطارات الصورة: بتنفتح مع مجموع درجات الألقاب
+export const FRAMES = [
+  { id: '', name: 'بدون', need: 0 }, { id: 'bronze', name: 'برونزي', need: 1 }, { id: 'silver', name: 'فضي', need: 3 },
+  { id: 'gold', name: 'ذهبي', need: 6 }, { id: 'fire', name: 'ناري', need: 9 }, { id: 'royal', name: 'ملكي', need: 13 },
+];

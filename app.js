@@ -1,29 +1,29 @@
 // الشلّة — الصفحات والحساب والتشغيل
-import * as E from './engine.js?v=6';
-import * as S from './store.js?v=6';
-import * as C from './cloud.js?v=6';
-import * as Game from './game.js?v=6';
-import * as Online from './online.js?v=6';
-import * as N from './net.js?v=6';
-import * as Pick from './pick.js?v=6';
-import { TABLES, MODES, LESSONS, DRILLS, FLAGS, flagHTML, xpFor, MAX_LV, BANNED, TIERS, TITLE_DEFS } from './data.js?v=6';
-import { fxCfg, sfx, buzz, unlockAudio, cardHTML } from './fx.js?v=6';
-import { $, $$, esc, fmt, sheet, closeSheet, sheetOpen, toast, avatarHTML, ic } from './ui.js?v=6';
+import * as E from './engine.js?v=7';
+import * as S from './store.js?v=7';
+import * as C from './cloud.js?v=7';
+import * as Game from './game.js?v=7';
+import * as Online from './online.js?v=7';
+import * as N from './net.js?v=7';
+import * as Pick from './pick.js?v=7';
+import { TABLES, MODES, LESSONS, DRILLS, FLAGS, flagHTML, xpFor, MAX_LV, BANNED, TIERS, TITLE_DEFS, FRAMES } from './data.js?v=7';
+import { fxCfg, sfx, buzz, unlockAudio, cardHTML, setVolumes } from './fx.js?v=7';
+import { $, $$, esc, fmt, sheet, closeSheet, sheetOpen, toast, avatarHTML, ic } from './ui.js?v=7';
 
 const P = () => S.P;
 let cloudState = 'loading'; // loading | on | off
 
 /* ================= التشغيل ================= */
-function applyCfg() { Object.assign(fxCfg, { sound: P().cfg.sound, haptic: P().cfg.haptic, motion: P().cfg.motion, speed: P().cfg.speed }); document.body.classList.toggle('cs-lux', P().cfg.cs === 'lux'); document.body.classList.toggle('cs-classic', P().cfg.cs !== 'lux'); }
+function applyCfg() { Object.assign(fxCfg, { sound: P().cfg.sound, haptic: P().cfg.haptic, motion: P().cfg.motion, speed: P().cfg.speed, svol: P().cfg.svol ?? 80, music: !!P().cfg.music, mvol: P().cfg.mvol ?? 35 }); setVolumes(); document.body.classList.toggle('cs-lux', P().cfg.cs === 'lux'); document.body.classList.toggle('cs-classic', P().cfg.cs !== 'lux'); }
 S.onNotify((kind, v) => {
   if (kind === 'level') { toast(`<b>مستوى ${v}!</b> كمّل هيك`); sfx('chime'); }
   if (kind === 'table') toast(`<b>انفتحت طاولة جديدة:</b> ${v.name}`);
   if (kind === 'title') { toast(`<b>${v.d.name}</b> صار ${TIERS[v.t - 1]}`); sfx('chime'); }
 });
 S.onChange(() => updBell());
-Online.setHooks({ onExit: () => { if (location.hash !== '#play') location.hash = '#play'; route(); }, rules: () => showRules(),
+Online.setHooks({ onExit: () => { onlineResume = null; resumeChecked = 0; if (location.hash !== '#home') location.hash = '#home'; route(); }, rules: () => showRules(),
   friends: () => (SOC?.fr || []).map(f => PROF.get(f.uid)).filter(Boolean).map(p => ({ ...p, online: online(p) })).sort((a, b) => b.online - a.online) });
-Game.setHooks({ onExit: () => { location.hash = '#play'; route(); }, onDone: k => { if (k !== 'learn') location.hash = '#play'; route(); }, onRules: showRules });
+Game.setHooks({ onExit: () => { location.hash = '#play'; route(); }, onDone: (k, v) => { if (k === 'daily') { location.hash = '#home'; route(); return dailyDone(v); } if (k !== 'learn') location.hash = '#play'; route(); }, onRules: showRules });
 
 function updBell() { const n = S.unread(); const el = $('#bellN'); el.hidden = !n; el.textContent = n > 9 ? '9+' : n; }
 
@@ -52,6 +52,7 @@ function route(first) {
   if (location.hash.startsWith('#join=')) { pendingJoin = location.hash.slice(6).toUpperCase(); history.replaceState(null, '', '#play'); }
   const v = (location.hash || '#home').slice(1), prev = curView; curView = VIEWS.includes(v) ? v : 'home';
   for (const x of VIEWS) $('#v-' + x).hidden = x !== curView;
+  document.body.classList.toggle('at-home', curView === 'home');
   const navV = curView === 'learn' ? 'home' : curView;
   $$('#nav a').forEach(a => a.setAttribute('aria-current', a.dataset.v === navV ? 'page' : 'false'));
   $('#ttl').innerHTML = curView === 'home' ? '<b class="logo">الشلّة</b>'
@@ -85,16 +86,124 @@ function resumeInfo() {
   return live && live.phase !== 'over' ? { mode: MODES.find(m => m.id === live.mode), coach: live.coach, own: Game.kingdomName() } : snap;
 }
 function nextLesson() { for (let i = 0; i < LESSONS.length; i++) for (let j = 0; j < LESSONS[i].ls.length; j++) if (!P().done[i + '-' + j]) return LESSONS[i].ls[j][0]; return null; }
+const ORD = ['الأول', 'التاني', 'التالت', 'الرابع', 'الخامس', 'السادس', 'السابع', 'التامن', 'التاسع', 'العاشر'];
+let onlineResume = null, resumeChecked = 0;
+function checkOnlineResume() {
+  if (Date.now() - resumeChecked < 15000 || !onlineOk(false)) return; resumeChecked = Date.now();
+  Online.resumeInfo().then(r => { onlineResume = r; if (curView === 'home') renderHome(); }).catch(() => { });
+}
+const topTitle = () => { const t = S.titles().filter(x => x.tier).sort((x, y) => y.tier - x.tier)[0]; return t ? `${t.name} · ${TIERS[t.tier - 1]}` : P().username ? '@' + P().username : 'لاعب جديد'; };
+// دوري الشلّة: ترتيبك بين أصحابك بخبرة هالأسبوع
+function leagueList() {
+  const wk = S.weekId(), me = { uid: C.user()?.uid || 'me', name: P().name || 'إنت', avatar: P().avatar, wxp: S.weekXP(), me: true, fr: S.myFrame(), lwk: P().lwk, lwxp: P().lwxp };
+  return [me, ...(SOC?.fr || []).map(f => PROF.get(f.uid)).filter(Boolean).map(p => ({ ...p, wxp: p.wk === wk ? p.wxp || 0 : 0 }))].sort((x, y) => y.wxp - x.wxp);
+}
+function lastChamp() {
+  const pw = S.prevWeekId(), L = leagueList().map(x => ({ ...x, l: x.me ? (P().lwk === pw ? P().lwxp || 0 : 0) : (x.lwk === pw ? x.lwxp || 0 : x.wk === pw ? x.wxp || 0 : 0) })).filter(x => x.l > 0).sort((x, y) => y.l - x.l);
+  return L.length > 1 ? L[0] : null;
+}
 function renderHome() {
-  const r = resumeInfo(), dd = P().daily[S.today()], nl = nextLesson();
-  const h = new Date().getHours(), greet = h < 12 ? 'صباح الخير' : h < 18 ? 'أهلاً' : 'مساء الخير';
+  S.rollWeek();
+  const r = resumeInfo(), mode = MODES.find(m => m.id === P().cfg.mode) || MODES[0], t = TABLES.find(x => x.id === P().cfg.table) || TABLES[0];
+  const L = lvInfo(), on = onlineOk(false), day = S.today(), dly = P().dly && P().dly.d === day ? P().dly : null;
+  const lg = C.social() && P().username ? leagueList() : null, myRank = lg ? lg.findIndex(x => x.me) : -1;
+  const frs = C.social() ? (SOC?.fr || []).map(f => PROF.get(f.uid)).filter(p => p && online(p)).sort((x, y) => !!WHERE[y.uid] - !!WHERE[x.uid]) : [];
+  const res = onlineResume ? `<div class="hm-back" data-resume-on="${onlineResume.rid}"><i class="pulse"></i><span><b>ارجع للعبتك</b><small>${esc(onlineResume.name)} · أونلاين</small></span><em>ارجع</em></div>`
+    : r && r.mode ? `<div class="hm-back" data-a="resume"><i class="pulse"></i><span><b>ارجع للعبتك</b><small>${r.mode.name}${r.own ? ' · ' + esc(r.own) : ''}</small></span><em>كمّل</em></div>` : '';
+  const champ = lg && lastChamp();
   $('#v-home').innerHTML = `
-    <div class="cd me">${avatarHTML(P().avatar, (P().name || 'أ')[0], 'md')}<div class="mt"><b>${greet} ${meName()} ${P().flag ? flagHTML(P().flag) : ''}</b>${xpBar()}</div></div>
-    ${r && r.mode ? `<div class="cd resume">${item('play', 'كمّل لعبتك', `${r.mode.name}${r.coach ? ' مع المدرب' : ''}${r.own ? ' · ' + esc(r.own) : ''}`, 'data-a="resume"', '<span class="pill-btn">كمّل</span>', 'flat')}</div>` : ''}
-    <div class="list">
-      ${item('star', 'تحدي اليوم', dd ? 'خلصته اليوم ✓ · ارجع بكرا' : 'موقف واحد، اختار الورقة الصح · +50 خبرة', 'data-go="daily"', ic('chev', 'go'), dd ? 'done' : 'hot')}
-      ${item('book', 'تعلّم', nl ? 'الدرس الجاي: ' + esc(nl) : 'خلصت كل الدروس · جرّب التمارين', 'data-go="learn"')}
-    </div>`;
+    <div class="hm-top"><span class="hm-av">${avatarHTML(P().avatar, (P().name || 'أ')[0], 'md ' + S.frCls(S.myFrame()))}<i>${L.lv}</i></span>
+      <span class="hm-nm"><b>${meName()} ${P().flag ? flagHTML(P().flag) : ''}</b><small>${esc(topTitle())}</small><span class="xp"><i style="width:${L.pc}%"></i></span></span>
+      <button class="hm-bell" data-bellh="1" aria-label="التنبيهات"><svg class="ic" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.6 2H4.4z"/><path d="M10 21a2.2 2.2 0 0 0 4 0"/></svg>${S.unread() ? `<i>${S.unread() > 9 ? '9+' : S.unread()}</i>` : ''}</button></div>
+    <div class="hm-hero" style="--bg:url(t-${t.id}.jpg)">
+      <div class="hm-fan">${[25, 11, 49, 35].map((c, i) => `<span style="--r:${(i - 1.5) * 14}deg;--d:${i * 70}ms">${cardHTML(c)}</span>`).join('')}</div>
+      <button class="hm-play" ${on ? 'data-on2="quick"' : 'data-a="start"'}><b>العب</b><small>${on ? 'أونلاين' : 'ضد البوتات'} · ${mode.name}</small></button>
+      <div class="hm-split"><button data-a="setup"><span>🤖</span>بوتات</button><button data-on2="create"><span>🔒</span>غرفة خاصة</button><button data-on2="join"><span>#</span>بالكود</button></div>
+    </div>
+    ${res}${installCard()}
+    <div class="hm-tiles">
+      <button class="hm-tile t1 ${dly ? 'done' : ''}" data-a="daily"><span class="ti">🎯</span><b>تحدي اليوم</b><small>${dly ? `نتيجتك ${fmt(dly.s)} · شوف الترتيب` : `${E.CNAME[Game.dailyCT(day)]} · +50 خبرة`}</small></button>
+      <button class="hm-tile t2" data-a="league"><span class="ti">🏆</span><b>دوري الشلّة</b><small>${!lg ? 'العب مع أصحابك' : lg.length < 2 ? 'ضيف أصحابك لتتنافسوا' : `إنت ${ORD[myRank] || '#' + (myRank + 1)} هالأسبوع`}</small>${champ ? `<em>👑 ${esc(champ.me ? 'إنت' : champ.name || champ.username)}</em>` : ''}</button>
+    </div>
+    ${frs.length ? `<h2 class="sh">أصحابك هلق</h2><div class="hm-fr">${frs.slice(0, 8).map(p => `<button data-who="${p.uid}"><span class="avw">${avatarHTML(p.avatar, (p.name || p.username || 'أ')[0], /^[a-z]{1,8}$/.test(p.fr || '') ? 'fr-' + p.fr : '')}<i class="dot"></i>${WHERE[p.uid] ? '<em>عم يلعب</em>' : ''}</span><small>${esc(p.name || p.username)}</small></button>`).join('')}</div>` : ''}
+    <div class="list">${item('book', 'تعلّم', nextLesson() ? 'الدرس الجاي: ' + esc(nextLesson()) : 'تمارين وتحدي المواقف', 'data-go="learn"')}</div>`;
+  checkOnlineResume();
+}
+
+/* ---------- تثبيت الشلّة عالشاشة ---------- */
+let instPrompt = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); instPrompt = e; if (curView === 'home') renderHome(); });
+addEventListener('appinstalled', () => { instPrompt = null; toast('<b>انضافت الشلّة لشاشتك ✓</b>'); if (curView === 'home') renderHome(); });
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function installCard() {
+  let off = false; try { off = Date.now() - (+localStorage.getItem('alshilla.inst.x') || 0) < 7 * 864e5; } catch (e) { }
+  if (standalone() || off || !(instPrompt || isIOS())) return '';
+  return `<div class="hm-inst"><span class="ii"><img src="icon-192.png" alt=""></span><span class="tx"><b>ضيف الشلّة على شاشتك</b><small>بتفتح متل التطبيق وبشاشة أكبر</small></span><button class="btn sm2" data-inst="go">${instPrompt ? 'تثبيت' : 'كيف؟'}</button><button class="ib xs" data-inst="x" aria-label="لا هلق">${ic('x')}</button></div>`;
+}
+async function install(k) {
+  if (k === 'x') { try { localStorage.setItem('alshilla.inst.x', Date.now()); } catch (e) { } return renderHome(); }
+  if (instPrompt) { instPrompt.prompt(); const r = await instPrompt.userChoice.catch(() => null); instPrompt = null; if (r && r.outcome === 'accepted') toast('<b>عم تنضاف…</b>'); return renderHome(); }
+  sheet(`<h2>ضيف الشلّة على شاشتك</h2><div class="isteps">
+    <div><i>1</i><span>اضغط زر <b>المشاركة</b> <svg class="ic" viewBox="0 0 24 24"><path d="M12 15V3M7.5 7.5 12 3l4.5 4.5"/><path d="M6 11H5v10h14V11h-1"/></svg> تحت بسفاري</span></div>
+    <div><i>2</i><span>نزّل لتحت واختار <b>إضافة إلى الشاشة الرئيسية</b> ➕</span></div>
+    <div><i>3</i><span>اضغط <b>إضافة</b>، وبتلاقي الشلّة بين تطبيقاتك</span></div></div>
+    <p class="note">إذا ما لقيت الخيار، افتح الموقع بسفاري مو بغيره.</p>`, { cls: 'compact' });
+}
+
+/* ---------- تحدي اليوم ---------- */
+function daily() {
+  const day = S.today();
+  if (P().dly && P().dly.d === day) return dailySheet();
+  sheet(`<h2>🎯 تحدي اليوم</h2><p>كل الشلّة بتلعب <b>نفس التوزيعة</b> اليوم، تسماية <b>${E.CNAME[Game.dailyCT(day)]}</b> ضد 3 بوتات. نتيجتك بتنقارن مع أصحابك.</p>
+    <p class="note">عندك محاولة وحدة. أحسن نتيجة بتكسب.</p><button class="btn wide" data-dgo="1">يلا</button>`,
+    { cls: 'compact', onClick: e => { if (!e.target.closest('[data-dgo]')) return; closeSheet(); if (Game.current()) Game.pause(); Game.startDaily(day); } });
+}
+async function dailyDone(sc) {
+  const day = S.today();
+  if (C.social()) { try { await C.saveDaily(day, P().dly ? P().dly.s : sc, P().name || P().username); } catch (e) { } }
+  dailySheet(true);
+}
+async function dailySheet(fresh = false) {
+  const day = S.today(), me = P().dly && P().dly.d === day ? P().dly.s : null;
+  const head = `<h2>🎯 تحدي اليوم</h2><div class="dres"><small>${E.CNAME[Game.dailyCT(day)]}</small><b>${me == null ? '—' : fmt(me)}</b>${fresh ? '<span class="xpg">+50 خبرة</span>' : ''}</div>`;
+  if (!C.social()) return sheet(head + '<p class="note">اعمل حساب لتشوف ترتيبك مع أصحابك.</p>', { cls: 'compact' });
+  sheet(head + '<p class="note" style="text-align:center">عم نجيب الترتيب…</p>', { cls: 'compact' });
+  let B = []; try { B = await C.dailyBoard(day); } catch (e) { }
+  const uid = C.user()?.uid, fr = new Set((SOC?.fr || []).map(f => f.uid)), mine = B.findIndex(x => x.uid === uid), F = B.filter(x => fr.has(x.uid) || x.uid === uid);
+  const row = (x, i) => `<div class="pr ${x.uid === uid ? 'meh' : ''}"><span class="rk">${i + 1}</span><span class="tx"><b>${esc(x.uid === uid ? 'إنت' : x.n || 'لاعب')}</b></span><span class="pts">${fmt(x.s)}</span></div>`;
+  if (!$('#sheetPanel .dres')) return;
+  $('#sheetPanel').innerHTML = head + (mine >= 0 ? `<p class="dpos">ترتيبك اليوم <b>${mine + 1}</b> من ${B.length} لاعب</p>` : '')
+    + `<h3 class="sh2">أصحابك</h3>${F.length > 1 ? `<div class="list">${F.map(row).join('')}</div>` : '<p class="note">لسا ما حدا من أصحابك لعبه اليوم. ابعتلهم يجربوا!</p>'}`
+    + (B.length ? `<h3 class="sh2">الأوائل اليوم</h3><div class="list">${B.slice(0, 5).map(row).join('')}</div>` : '');
+}
+
+/* ---------- دوري الشلّة ---------- */
+function league() {
+  if (!C.social() || !P().username) return sheet(`<h2>🏆 دوري الشلّة</h2><p class="note">الدوري بينك وبين أصحابك: كل أسبوع اللي بيجمع خبرة أكتر بيصير بطل الأسبوع. اعمل حساب وضيف أصحابك.</p>`, { cls: 'compact' });
+  const L = leagueList(), ch = lastChamp(), end = new Date(S.weekId() + 'T00:00:00'); end.setDate(end.getDate() + 7);
+  const days = Math.max(0, Math.ceil((end - Date.now()) / 864e5));
+  sheet(`<h2>🏆 دوري الشلّة</h2><p class="note">مين بيجمع خبرة أكتر هالأسبوع؟ باقي ${days} ${days === 1 ? 'يوم' : 'أيام'}.</p>
+    ${ch ? `<div class="champ">👑 بطل الأسبوع الماضي: <b>${esc(ch.me ? 'إنت' : ch.name || ch.username)}</b> · ${ch.l.toLocaleString('en')} خبرة</div>` : ''}
+    <div class="list lgl">${L.map((x, i) => `<div class="pr ${x.me ? 'meh' : ''}" ${x.me ? '' : `data-who="${x.uid}"`}><span class="rk">${i < 3 ? ['🥇', '🥈', '🥉'][i] : i + 1}</span><span class="avw">${avatarHTML(x.avatar, (x.name || x.username || 'أ')[0], /^[a-z]{1,8}$/.test(x.fr || '') ? 'fr-' + x.fr : '')}</span><span class="tx"><b>${esc(x.me ? 'إنت' : x.name || x.username)}</b></span><span class="pts">${(x.wxp || 0).toLocaleString('en')}</span></div>`).join('')}</div>
+    ${L.length < 2 ? '<p class="note">ضيف أصحابك من صفحة الأصدقاء لتبلّشوا الدوري.</p>' : ''}`, { cls: 'compact' });
+}
+
+/* ---------- إحصائياتي ---------- */
+function statsSheet() {
+  const s = P().stats, wr = s.games ? Math.round(s.wins / s.games * 100) : 0, cts = s.cts || {}, mates = s.mates || {};
+  const avg = Object.entries(cts).filter(([, x]) => x.n).map(([k, x]) => ({ k, a: Math.round(x.s / x.n), n: x.n }));
+  const pen = avg.filter(x => x.k !== 'trix'), best = pen.length ? pen.slice().sort((x, y) => y.a - x.a)[0] : null, worst = pen.length > 1 ? pen.slice().sort((x, y) => x.a - y.a)[0] : null;
+  const mx = Math.max(1, ...avg.filter(x => x.k !== 'trix').map(x => Math.abs(x.a))), mt = Math.max(1, ...avg.filter(x => x.k === 'trix').map(x => x.a));
+  const M = Object.entries(mates).filter(([, x]) => x.g).sort((x, y) => y[1].g - x[1].g).slice(0, 8);
+  sheet(`<h2>إحصائياتي</h2>
+    <div class="stats st2"><div><b>${s.games}</b><span>لعبة</span></div><div><b>${wr}%</b><span>نسبة الفوز</span></div><div><b>${s.claims || 0}</b><span>فرش</span></div>
+      <div class="bad"><b>${s.kEat || 0}</b><span>أكلت الشايب</span></div><div class="good"><b>${s.dumpK || 0}</b><span>طعميته للخصم</span></div><div class="good"><b>${s.dumpQ || 0}</b><span>بنات طعميتها</span></div></div>
+    <h3 class="sh2">التسمايات</h3>
+    ${avg.length ? `${best ? `<p class="note">أحسن تسماية إلك: <b>${E.CNAME[best.k]}</b>${worst && worst.k !== best.k ? ` · بدها شغل: <b>${E.CNAME[worst.k]}</b>` : ''}</p>` : ''}
+      <div class="ctb">${avg.map(x => `<div><span>${E.CNAME[x.k]}</span><i class="${x.a >= 0 ? 'p' : 'n'}" style="--w:${Math.min(100, Math.round(Math.abs(x.a) / (x.k === 'trix' ? mt : mx) * 100))}%"></i><b>${fmt(x.a)}</b><small>${x.n}×</small></div>`).join('')}</div>` : '<p class="note">العب كم تسماية لتطلع هون.</p>'}
+    <h3 class="sh2">شركائي</h3>
+    ${M.length ? `<div class="list">${M.map(([n, x]) => `<div class="pr"><span class="tx"><b>${esc(n)}</b><small>${x.g} لعبة</small></span><span class="pts">${Math.round(x.w / x.g * 100)}% فوز</span></div>`).join('')}</div>` : '<p class="note">العب شراكة لتشوف نسبة فوزك مع كل شريك.</p>'}`, { cls: 'compact' });
 }
 
 /* ================= المتصدرين ================= */
@@ -170,15 +279,17 @@ async function onlineGo(f) {
   catch (e) { console.error(e); toast('صار خطأ بالاتصال، جرّب مرة تانية'); }
 }
 function createSheet() {
-  let mode = P().cfg.mode, pub = false;
+  let mode = P().cfg.mode, pub = false, spd = 'normal';
   const draw = () => `<h2>غرفة جديدة</h2><div class="seg"><button data-pv="0" aria-pressed="${!pub}">خاصة 🔒</button><button data-pv="1" aria-pressed="${pub}">عامة 🌐</button></div>
     <p class="note">${pub ? 'بتطلع بقائمة الغرف العامة وأي حدا بيقدر يقعد.' : 'بس اللي معه الكود أو اللي بتعزمه.'}</p>
     <h3 class="sh2">نوع اللعبة</h3><div class="mgrid">${MODES.map(m => `<button class="mg" data-cm="${m.id}" aria-pressed="${mode === m.id}"><i class="${m.su === '♥' || m.su === '♦' ? 'r' : ''}">${m.su}</i><b>${m.name}</b><span>${m.team ? 'إنت وشريكك' : 'كل واحد لحاله'}</span></button>`).join('')}</div>
+    <h3 class="sh2">سرعة اللعب</h3><div class="seg">${Object.entries(Online.speeds).map(([k, t]) => `<button data-rs="${k}" aria-pressed="${spd === k}">${t}<small>${{ fast: 8, normal: 15, slow: 30 }[k]} ثانية</small></button>`).join('')}</div>
     <button class="btn wide" data-mk="1" style="margin-top:14px">اعمل الغرفة</button>`;
   sheet(draw(), { cls: 'compact', onClick: e => {
     const pv = e.target.closest('[data-pv]'); if (pv) { pub = pv.dataset.pv === '1'; $('#sheetPanel').innerHTML = draw(); return; }
     const cm = e.target.closest('[data-cm]'); if (cm) { mode = cm.dataset.cm; $('#sheetPanel').innerHTML = draw(); return; }
-    if (e.target.closest('[data-mk]')) { closeSheet(); onlineGo(() => Online.createRoom({ mode, pub })); }
+    const rs = e.target.closest('[data-rs]'); if (rs) { spd = rs.dataset.rs; $('#sheetPanel').innerHTML = draw(); return; }
+    if (e.target.closest('[data-mk]')) { closeSheet(); onlineGo(() => Online.createRoom({ mode, pub, spd })); }
   } });
 }
 function joinSheet() {
@@ -260,7 +371,14 @@ function drillHTML(i, daily) {
 }
 
 /* ================= الأصدقاء ================= */
-let SOC = null, findRes = undefined, hbT = 0; const PROF = new Map();
+let SOC = null, findRes = undefined, hbT = 0; const PROF = new Map(), WHERE = {}, whereSubs = new Map();
+// وين صاحبك: بأي غرفة عم يلعب هلق
+async function watchWhere(list) {
+  if (!await Online.ready()) return;
+  const want = new Set(list.map(f => f.uid));
+  for (const [u, off] of whereSubs) if (!want.has(u)) { off(); whereSubs.delete(u); delete WHERE[u]; }
+  for (const u of want) if (!whereSubs.has(u)) whereSubs.set(u, N.on('where/' + u, v => { if (v && v.rid) WHERE[u] = v; else delete WHERE[u]; if (curView === 'home' || curView === 'friends') rerender(); }));
+}
 const SEEN_KEY = 'alshilla.soc.seen';
 function startSocial() {
   clearInterval(hbT); SOC = null; if (invOff) { invOff(); invOff = null; }
@@ -276,7 +394,8 @@ function startSocial() {
     for (const r of st.inc) if (!seen['i' + r.uid + r.at]) { seen['i' + r.uid + r.at] = 1; if (!first || Date.now() - r.at < 864e5) { S.addNote('friend', `${uname(r.uid)} بعتلك طلب صداقة`); if (!first) sfx('pop'); } }
     for (const f of st.fr) if (!seen['f' + f.uid]) { seen['f' + f.uid] = 1; if (!first) S.addNote('accept', `صرت صديق مع ${uname(f.uid)}`); }
     try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch (e) { }
-    first = false; SOC = st; S.save(false); updBell();
+    first = false; SOC = st; S.save(false); updBell(); watchWhere(st.fr);
+    if (curView === 'home' && !sheetOpen()) renderHome();
     if (!invOff) watchInvites();
     if (curView === 'friends' && !sheetOpen() && document.activeElement?.id !== 'fq') renderFriends();
   });
@@ -302,7 +421,7 @@ function renderFriends() {
     ${!st ? '<p class="note">عم نحمّل…</p>' : `
     ${st.inc.length ? `<h2 class="sh">طلبات صداقة <span class="badge2">${st.inc.length}</span></h2><div class="list">${st.inc.map(r => personRow(r.uid, `<button class="btn sm2" data-fr="accept" data-u="${r.uid}">قبول</button><button class="ib xs" data-fr="decline" data-u="${r.uid}" aria-label="رفض">${ic('x')}</button>`)).join('')}</div>` : ''}
     <h2 class="sh">أصدقائي <span class="note">${st.fr.length ? `${st.fr.filter(f => online(PROF.get(f.uid))).length} متصلين` : ''}</span></h2>
-    ${st.fr.length ? `<div class="list">${st.fr.slice().sort((x, y) => (PROF.get(y.uid)?.seen || 0) - (PROF.get(x.uid)?.seen || 0)).map(f => personRow(f.uid, ic('chev', 'go'), seenText(PROF.get(f.uid)))).join('')}</div>`
+    ${st.fr.length ? `<div class="list">${st.fr.slice().sort((x, y) => (!!WHERE[y.uid] - !!WHERE[x.uid]) || (PROF.get(y.uid)?.seen || 0) - (PROF.get(x.uid)?.seen || 0)).map(f => WHERE[f.uid] ? personRow(f.uid, `<button class="btn sm2" data-jw="${esc(WHERE[f.uid].rid)}">ادخل</button><button class="btn ghost sm2" data-ww="${esc(WHERE[f.uid].rid)}">تفرّج</button>`, '<span class="on-t">عم يلعب هلق 🃏</span>') : personRow(f.uid, ic('chev', 'go'), seenText(PROF.get(f.uid)))).join('')}</div>`
       : empty('users', 'لسا ما عندك أصدقاء', 'ابحث عن أصحابك باسم المستخدم فوق، وابعتلهم طلب. واسمك إنت: <b class="ltr-in">@' + esc(P().username) + '</b>')}
     ${st.out.length ? `<h2 class="sh">طلبات بعتها</h2><div class="list">${st.out.map(r => personRow(r.uid, `<button class="btn ghost sm2" data-fr="cancel" data-u="${r.uid}">إلغاء</button>`, 'ناطرين ردّه')).join('')}</div>` : ''}`}`;
 }
@@ -323,8 +442,10 @@ function playerCard(uid) {
   sheet(`<div class="pcard">${avatarHTML(p.avatar, (p.name || p.username || 'أ')[0], 'lg')}<h2>${esc(p.name || p.username)} ${p.flag ? flagHTML(p.flag) : ''}</h2><span class="un">@${esc(p.username)}</span>
     <div class="pmeta"><span class="lv">مستوى ${p.lv || 1}</span>${seenText(p) ? `<span class="note">${seenText(p)}</span>` : ''}</div>
     ${tt.length ? `<div class="ptt">${tt.map(d => `<span class="t${p.tt[d.id]}"><i>${d.ic}</i>${d.name}</span>`).join('')}</div>` : '<p class="note">لسا ما عنده ألقاب</p>'}
+    ${WHERE[uid] && r === 'friend' ? `<div class="row"><button class="btn" data-jw="${esc(WHERE[uid].rid)}">ادخل لعنده</button><button class="btn ghost" data-ww="${esc(WHERE[uid].rid)}">تفرّج عليه</button></div>` : ''}
     ${r !== 'me' ? `<div class="row">${main}</div><div class="row"><button class="btn ghost" data-pc="block" ${r === 'blocked' ? 'hidden' : ''}>حظر</button><button class="btn ghost" data-pc="report">إبلاغ</button></div>` : ''}</div>`,
     { cls: 'compact', onClick: async e => {
+      const jw = e.target.closest('[data-jw],[data-ww]'); if (jw) { closeSheet(); return jw.dataset.jw ? onlineGo(() => Online.joinRoom(jw.dataset.jw)) : onlineGo(() => Online.watchRoom(jw.dataset.ww)); }
       const b = e.target.closest('[data-pc]'); if (!b) return; const k = b.dataset.pc; b.disabled = true;
       try {
         if (k === 'add') { await C.sendReq(uid); toast('<b>انبعت الطلب</b>'); }
@@ -388,26 +509,32 @@ function renderProfile() {
   $('#v-profile').innerHTML = `
     <div class="cd phead">${avatarHTML(P().avatar, (P().name || 'أ')[0], 'lg')}<div class="mt"><b class="nm">${meName()} ${P().flag ? flagHTML(P().flag) : ''}</b>${P().username ? `<span class="un">@${esc(P().username)}</span>` : '<span class="un muted">بدون اسم مستخدم</span>'}${xpBar()}</div><button class="ib" data-a="edit" aria-label="تعديل الملف"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></svg></button></div>
     <div class="stats"><div><b>${s.games}</b><span>لعبة</span></div><div><b>${s.wins}</b><span>فوز</span></div><div><b>${wr}</b><span>نسبة الفوز</span></div><div><b>${s.claims}</b><span>فرش</span></div><div><b>${s.trixFirst}</b><span>أول بالتركس</span></div><div><b>${P().xp}</b><span>خبرة</span></div></div>
+    <button class="btn ghost wide" data-a="stats">📊 إحصائياتي بالتفصيل</button>
     <h2 class="sh">أونلاين</h2>
     <div class="stats"><div><b>${P().ostats?.g || 0}</b><span>لعبة</span></div><div><b>${P().ostats?.w || 0}</b><span>فوز</span></div><div><b>${P().best ? '#' + P().best : '—'}</b><span>أحسن مركز</span></div></div>
     <h2 class="sh">ألقابي <span class="note">${T.filter(t => t.tier).length} من ${T.length}</span></h2>
     <div class="titles">${T.map(t => { const nx = t.t[t.tier], prev = t.tier ? t.t[t.tier - 1] : 0, pc = nx ? Math.min(100, Math.round((t.val - prev) / (nx - prev) * 100)) : 100;
       return `<div class="tl t${t.tier}"><span class="md">${t.ic}</span><div class="tx"><b>${t.name}${t.tier ? `<em>${TIERS[t.tier - 1]}</em>` : ''}</b><small>${t.d}</small><span class="xp"><i style="width:${pc}%"></i></span><small class="num">${nx ? `${t.val.toLocaleString('en')} / ${nx.toLocaleString('en')}` : 'ذهبي مكتمل ✓'}</small></div></div>`; }).join('')}</div>
-    <h2 class="sh">طاولاتي <span class="note">${TABLES.filter(S.unlocked).length} من 8</span></h2>
+    <h2 class="sh">إطار صورتك <span class="note">بينفتح مع الألقاب</span></h2>
+    ${framesRow()}
+    <h2 class="sh">شكل الطاولة <span class="note">${TABLES.filter(S.unlocked).length} من 8</span></h2>
     ${tablesStrip('tgrid')}
     <h2 class="sh">الحساب</h2>
     <div class="cd acct">${acct}</div>
     <h2 class="sh">الإعدادات</h2>
-    <div class="cd grp"><h4>الصوت والاهتزاز</h4>${sw('sound', 'الأصوات')}${sw('haptic', 'الاهتزاز')}</div>
+    <div class="cd grp"><h4>الصوت والاهتزاز</h4>${soundRows()}${sw('haptic', 'الاهتزاز')}</div>
     <div class="cd grp"><h4>اللعب</h4>${csRow()}${sw('tap2', 'تأكيد قبل الرمي', 'ضغطة بترفع الورقة والتانية بترميها. ودايماً فيك تسحبها لفوق')}${sw('motion', 'الحركة والمؤثرات')}${speedRow()}</div>
     <div class="cd grp">${C.social() ? `<button class="rowx" data-a="blocked"><b>المحظورين</b>${ic('chev', 'go')}</button>` : ''}<button class="rowx" data-a="rules"><b>القوانين</b>${ic('chev', 'go')}</button><button class="rowx" data-a="privacy"><b>سياسة الخصوصية</b>${ic('chev', 'go')}</button>${cloudState === 'on' ? `<button class="rowx danger" data-acc="delete"><b>حذف حسابي نهائياً</b>${ic('chev', 'go')}</button>` : ''}</div>`;
 }
 // شكل الكروت: كلاسيك أو فخم
 const csRow = () => `<div class="rowx csrow"><b>شكل الكروت</b><div class="cs-opts">${[['classic', 'كلاسيك'], ['lux', 'فخم']].map(([k, t]) => `<button class="cs-o ${k}" data-cs="${k}" aria-pressed="${(P().cfg.cs || 'classic') === k}"><span class="cs-prev">${cardHTML(51 - 1)}</span><small>${t}</small></button>`).join('')}</div></div>`;
 const speedRow = () => `<div class="rowx"><b>سرعة البوتات</b><div class="seg">${[['slow', 'هادية'], ['normal', 'عادية'], ['fast', 'سريعة']].map(([v, l]) => `<button data-speed="${v}" aria-pressed="${P().cfg.speed === v}">${l}</button>`).join('')}</div></div>`;
+// الصوت: المؤثرات لحال والموسيقى لحال، وكل وحدة إلها مستوى
+const soundRows = () => [['sound', 'svol', 'المؤثرات'], ['music', 'mvol', 'الموسيقى']].map(([k, v, l]) => `<div class="rowx vol"><b>${l}</b><input type="range" min="0" max="100" step="5" value="${P().cfg[v] ?? (v === 'svol' ? 80 : 35)}" data-vol="${v}" aria-label="مستوى ${l}" ${P().cfg[k] ? '' : 'disabled'}><button class="sw" role="switch" data-sw="${k}" aria-checked="${!!P().cfg[k]}" aria-label="${l}"></button></div>`).join('');
+const framesRow = () => { const n = S.tierSum(); return `<div class="frames">${FRAMES.map(f => { const ok = n >= f.need; return `<button class="fo ${ok ? '' : 'lock'}" data-frame="${f.id}" aria-pressed="${(P().cfg.frame || '') === f.id}">${avatarHTML(P().avatar, (P().name || 'أ')[0], 'md ' + S.frCls(f.id))}<small>${f.name}</small>${ok ? '' : `<em>${ic('lock')}${f.need} درجات</em>`}</button>`; }).join('')}</div>`; };
 function settingsHTML() {
   const sw = (k, label) => `<div class="rowx"><b>${label}</b><button class="sw" role="switch" data-sw="${k}" aria-checked="${!!P().cfg[k]}" aria-label="${label}"></button></div>`;
-  return csRow() + sw('sound', 'الأصوات') + sw('haptic', 'الاهتزاز') + sw('tap2', 'تأكيد قبل الرمي') + sw('motion', 'الحركة والمؤثرات') + speedRow();
+  return csRow() + soundRows() + sw('haptic', 'الاهتزاز') + sw('tap2', 'تأكيد قبل الرمي') + sw('motion', 'الحركة والمؤثرات') + speedRow();
 }
 
 /* ================= التنبيهات ================= */
@@ -558,11 +685,16 @@ document.addEventListener('click', e => {
   if (t.closest('#ghint')) return Game.hint();
   if (t.closest('#greact') || t.closest('[data-seat]')) return Game.showReactions();
   // الإعدادات (في كل مكان)
-  const sw = t.closest('[data-sw]'); if (sw) { const k = sw.dataset.sw; P().cfg[k] = !P().cfg[k]; sw.setAttribute('aria-checked', P().cfg[k]); applyCfg(); S.save(); buzz(5); return; }
+  const sw = t.closest('[data-sw]'); if (sw) { const k = sw.dataset.sw; P().cfg[k] = !P().cfg[k]; sw.setAttribute('aria-checked', P().cfg[k]); const vr = sw.parentElement.querySelector('[data-vol]'); if (vr) vr.disabled = !P().cfg[k]; applyCfg(); S.save(); buzz(5); return; }
+  const fo = t.closest('[data-frame]'); if (fo) { const f = FRAMES.find(x => x.id === fo.dataset.frame); if (!S.frameOk(f)) { buzz(20); return toast(`<b>إطار ${f.name}</b> بينفتح لما يصير مجموع درجات ألقابك ${f.need}`); } P().cfg.frame = f.id; S.save(); buzz(5); return rerender(); }
   const cs = t.closest('[data-cs]'); if (cs) { P().cfg.cs = cs.dataset.cs; applyCfg(); S.save(); $$('[data-cs]').forEach(b => b.setAttribute('aria-pressed', b.dataset.cs === P().cfg.cs)); buzz(5); return; }
   const sp = t.closest('[data-speed]'); if (sp) { P().cfg.speed = sp.dataset.speed; $$('[data-speed]').forEach(b => b.setAttribute('aria-pressed', b === sp)); applyCfg(); S.save(); return; }
   if (sheetOpen() && t.closest('#sheet')) return;
-  if (t.closest('#bell')) return showNotes();
+  if (t.closest('#bell') || t.closest('[data-bellh]')) return showNotes();
+  const ins = t.closest('[data-inst]'); if (ins) return install(ins.dataset.inst);
+  const ro = t.closest('[data-resume-on]'); if (ro) return onlineGo(() => Online.joinRoom(ro.dataset.resumeOn));
+  const jw = t.closest('[data-jw]'); if (jw) return onlineGo(() => Online.joinRoom(jw.dataset.jw));
+  const ww = t.closest('[data-ww]'); if (ww) return onlineGo(() => Online.watchRoom(ww.dataset.ww));
   if (t.closest('[data-back]')) { if (learnTab) { learnTab = null; renderLearn(); return scrollTo(0, 0); } history.length > 1 ? history.back() : (location.hash = '#home'); return; }
   if (t.closest('#nav a')) buzz(5);
   // الصفحات
@@ -583,6 +715,9 @@ document.addEventListener('click', e => {
   const a = t.closest('[data-a]')?.dataset.a;
   if (a === 'start') { Game.clearSnap(); return Game.start(P().cfg.mode); }
   if (a === 'setup') return setupSheet();
+  if (a === 'daily') return daily();
+  if (a === 'league') return league();
+  if (a === 'stats') return statsSheet();
   if (a === 'resume') { if (Game.current()) { document.body.classList.add('ingame'); $('#game').hidden = false; Game.unpause(); Game.layoutHand(); } else Game.resume(); return; }
   if (a === 'edit') return editProfile();
   if (a === 'privacy') return showPrivacy();
@@ -609,6 +744,11 @@ document.addEventListener('click', e => {
     renderLearn();
   }
 });
+// مستوى الصوت
+document.addEventListener('input', e => { const v = e.target.closest && e.target.closest('[data-vol]'); if (!v) return; P().cfg[v.dataset.vol] = +v.value; applyCfg(); clearTimeout(volT); volT = setTimeout(() => { S.save(); if (v.dataset.vol === 'svol') sfx('pop'); }, 250); });
+let volT = 0;
+// كل ضغطة إلها رد: صوت "تك" خفيف واهتزاز
+document.addEventListener('pointerdown', e => { const b = e.target.closest && e.target.closest('.btn,.hm-play,.hm-split button,.hm-tile,.hm-back,#nav a,.seg button,.it,.mg,.pk-c'); if (!b || b.disabled) return; sfx('tap'); buzz(4); }, { passive: true });
 document.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.closest && e.target.closest('#ghand .card')) { e.preventDefault(); Game.tapCard(+e.target.dataset.c); }
 });

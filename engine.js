@@ -33,7 +33,7 @@ export function newDeal(ct, owner, hands) {
     ct, owner, hands: hands.map(h => h.slice()), trick: [], turn: owner,
     ds: [0, 0, 0, 0], dbl: {}, taken: [[], [], [], []], tricks: [0, 0, 0, 0],
     board: [null, null, null, null], finish: [], nq: 0, nd: 0, kk: false, nt: 0,
-    over: false, played: [], last: null,
+    over: false, played: [], last: null, ml: [-1, -1, -1, -1],
   };
 }
 
@@ -82,6 +82,7 @@ export function play(st, c) {
     return ev;
   }
   const h = st.hands[p], i = h.indexOf(c); if (i < 0) throw new Error('card not in hand');
+  if (!st.trick.length && st.ml && st.ml[p] < 0) st.ml[p] = suit(c);
   h.splice(i, 1); st.trick.push({ p, c }); st.played.push(c);
   if (st.trick.length < 4) { st.turn = (p + 1) % 4; return ev; }
   const t = st.trick, W = trickWinner(t).p, f = F[st.ct];
@@ -107,7 +108,7 @@ export function clone(st) {
   return {
     ...st, hands: st.hands.map(h => h.slice()), trick: st.trick.slice(), ds: st.ds.slice(),
     taken: st.taken.map(t => t.slice()), tricks: st.tricks.slice(),
-    board: st.board.map(b => b && { lo: b.lo, hi: b.hi }), finish: st.finish.slice(), played: st.played.slice(),
+    board: st.board.map(b => b && { lo: b.lo, hi: b.hi }), finish: st.finish.slice(), played: st.played.slice(), ml: st.ml && st.ml.slice(),
   };
 }
 

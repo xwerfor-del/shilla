@@ -1,26 +1,28 @@
 // الشلّة — الصوت والاهتزاز والحركة
-import { suit, rank, RL, SU, cname } from './engine.js?v=6';
+import { suit, rank, RL, SU, cname } from './engine.js?v=7';
 
-export const fxCfg = { sound: true, haptic: true, motion: true, speed: 'normal' };
+export const fxCfg = { sound: true, haptic: true, motion: true, speed: 'normal', svol: 80, music: false, mvol: 35 };
 export const reduced = () => !fxCfg.motion || matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const K = () => fxCfg.speed === 'fast' ? .6 : fxCfg.speed === 'slow' ? 1.25 : 1;
 export const wait = ms => new Promise(r => setTimeout(r, ms));
 
 /* ---------- الصوت (مولّد، بلا ملفات) ---------- */
 let AC = null;
-const ac = () => { if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); return AC; };
-export function unlockAudio() { if (fxCfg.sound) try { ac(); } catch (e) { } }
+let SG = null, MG = null;
+const ac = () => { if (!AC) { AC = new (window.AudioContext || window.webkitAudioContext)(); SG = AC.createGain(); SG.connect(AC.destination); MG = AC.createGain(); MG.gain.value = 0; MG.connect(AC.destination); } if (AC.state === 'suspended') AC.resume(); SG.gain.value = (fxCfg.svol ?? 80) / 80; return AC; };
+const out = () => SG;
+export function unlockAudio() { if (fxCfg.sound || fxCfg.music) try { ac(); music(); } catch (e) { } }
 function noise(dur, freq, vol, at = 0, to = 0) {
   const a = ac(), t = a.currentTime + at, len = Math.max(1, Math.floor(a.sampleRate * dur)), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
   for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 2;
   const s = a.createBufferSource(); s.buffer = buf; const f = a.createBiquadFilter(); f.type = 'bandpass'; f.frequency.setValueAtTime(freq, t);
   if (to) f.frequency.linearRampToValueAtTime(to, t + dur);
-  const g = a.createGain(); g.gain.value = vol; s.connect(f).connect(g).connect(a.destination); s.start(t);
+  const g = a.createGain(); g.gain.value = vol; s.connect(f).connect(g).connect(out()); s.start(t);
 }
 function tone(fq, dur, vol, at = 0, type = 'sine') {
   const a = ac(), t = a.currentTime + at, o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.value = fq;
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
-  o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + .05);
+  o.connect(g).connect(out()); o.start(t); o.stop(t + dur + .05);
 }
 const SFX = {
   card: () => noise(.06, 2400, .45),
@@ -33,6 +35,7 @@ const SFX = {
   chime: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, .35, .1, i * .09, 'triangle')),
   win: () => [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, .5, .1, i * .11, 'triangle')),
   pop: () => tone(1200, .06, .05, 0, 'triangle'),
+  tap: () => tone(700, .035, .035, 0, 'triangle'),
 };
 export function sfx(n) { if (!fxCfg.sound) return; try { SFX[n](); } catch (e) { } }
 export function buzz(ms) { if (!fxCfg.haptic) return; try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { } }
@@ -118,3 +121,37 @@ export function layoutBoard() {
   bd.style.setProperty('--w', w.toFixed(1) + 'px'); bd.style.setProperty('--st', st.toFixed(1) + 'px');
   bd.style.top = (top + (avail - (12 * st + w * 1.42)) / 2) + 'px';
 }
+
+/* ---------- لافتة بأول المملكة ---------- */
+export function banner(title, sub = '') {
+  const host = document.getElementById('gbub'); if (!host) return;
+  const b = document.createElement('div'); b.className = 'kbanner'; b.innerHTML = `<b>${title}</b>${sub ? `<small>${sub}</small>` : ''}`;
+  host.appendChild(b); sfx('chime'); setTimeout(() => b.classList.add('out'), 1700); setTimeout(() => b.remove(), 2200);
+}
+
+/* ---------- الموسيقى: لحن شرقي هادي مولّد، بلا ملفات ---------- */
+// مقام حجاز على ري: ري مي♭ فا# صول لا سي♭ دو
+const HJ = [293.7, 311.1, 370, 392, 440, 466.2, 523.3, 587.3];
+let mT = 0, mStep = 0;
+function pluck(fq, at, vol, dur = 1.4) {
+  const a = AC, t = a.currentTime + at, o = a.createOscillator(), o2 = a.createOscillator(), g = a.createGain(), lp = a.createBiquadFilter();
+  o.type = 'triangle'; o2.type = 'sine'; o.frequency.value = fq; o2.frequency.value = fq * 2.001; lp.type = 'lowpass'; lp.frequency.value = 1800;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .015); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  o.connect(lp); o2.connect(lp); lp.connect(g).connect(MG); o.start(t); o2.start(t); o.stop(t + dur + .1); o2.stop(t + dur + .1);
+}
+function bar() {
+  if (!AC || !fxCfg.music) return;
+  const pat = [[0, 2, 4, 3], [4, 3, 2, 1], [0, 3, 5, 4], [2, 1, 0, 0]][mStep++ % 4];
+  pluck(HJ[0] / 2, 0, .05, 3.2); if (mStep % 2) pluck(HJ[4] / 2, 1.6, .035, 2.4);
+  pat.forEach((n, i) => { if (Math.random() < .82) pluck(HJ[n], .4 * i + (i % 2 ? .05 : 0), .045 + Math.random() * .02); });
+  if (Math.random() < .3) pluck(HJ[7], 1.7, .03, 1.8);
+}
+export function music() {
+  if (!AC) return;
+  const v = fxCfg.music ? (fxCfg.mvol ?? 35) / 100 : 0;
+  MG.gain.setTargetAtTime(v, AC.currentTime, .4);
+  clearInterval(mT); mT = 0;
+  if (fxCfg.music) { bar(); mT = setInterval(bar, 3200); }
+}
+export function setVolumes() { if (!AC) return; SG.gain.value = (fxCfg.svol ?? 80) / 80; music(); }
+document.addEventListener('visibilitychange', () => { if (!AC) return; if (document.hidden) { clearInterval(mT); mT = 0; MG.gain.value = 0; } else music(); });

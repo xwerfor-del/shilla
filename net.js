@@ -1,6 +1,6 @@
 // الشلّة — طبقة الشبكة للعب الأونلاين (Firebase Realtime Database)
 // ومع ?mock بالرابط: قاعدة وهمية بالمتصفح لتجربة عدة نوافذ بدون نت
-import * as C from './cloud.js?v=6';
+import * as C from './cloud.js?v=7';
 let R = null, db = null, off = 0, M = null;
 const isMock = () => new URLSearchParams(location.search).has('mock');
 

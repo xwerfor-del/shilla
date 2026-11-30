@@ -1,5 +1,5 @@
 // الشلّة — عقل البوتات: ذاكرة كاملة + استنتاج القطع + محاكاة آلاف الاحتمالات (PIMC)
-import * as E from './engine.js?v=6';
+import * as E from './engine.js?v=7';
 const { suit, rank, cid, KH, isQ, legal, penParts, trickWinner, partner } = E;
 
 /* ---------- المعرفة العامة: ما لا يملكه كل لاعب (من القطع والباس) ---------- */
@@ -206,4 +206,19 @@ export function contractWhy(hand, ct) {
   if (ct === 'trix') { const j = [0, 1, 2, 3].filter(s => has(s, 11)).length; return j >= 2 ? 'معك ' + j + ' شباب: إنت بتتحكم بفتح النقوش' : j ? 'شب واحد: إيد عادية للتركس' : 'ما معك شب: رح تستنى غيرك'; }
   if (ct === 'complex') return has(1, 13) ? 'الشايب معك: الكومبلكس خطر' : 'إيدك بتتحمّل الكومبلكس';
   return '';
+}
+
+/* ---------- اتفاقات الشريك لما يفتح البوت اللمّة ---------- */
+// 1) بالختيار: ما منفتح كبة إذا ممكن الختيار يكون مع شريكنا
+// 2) منرجّع لشريكنا النقشة اللي فتح فيها أول مرة، ليخلص منها ويقدر يرمي
+export function teamLead(st, p, ev) {
+  if (!st.team || st.ct === 'trix' || st.trick.length || ev.length < 2) return ev;
+  const f = E.flags(st.ct), h = st.hands[p];
+  if (f.k && !st.kk && !h.includes(KH)) { const no = ev.filter(e => suit(e.c) !== 1); if (no.length) ev = no; }
+  const s = st.ml ? st.ml[partner(p)] : -1;
+  if (s >= 0 && !(f.k && s === 1 && !st.kk && !h.includes(KH))) {
+    const back = ev.filter(e => suit(e.c) === s && !(f.k && e.c === KH));
+    if (back.length && back[0].v >= ev[0].v - 25) ev = [...back, ...ev.filter(e => !back.includes(e))];
+  }
+  return ev;
 }

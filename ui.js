@@ -59,3 +59,22 @@ const IC = {
   check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
 };
 export const ic = (n, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[n] || ''}</svg>`;
+
+// جدول النتيجة المفصّل: مقسوم حسب الممالك، مع مجموع كل مملكة، والأعلى أخضر والأوطى أحمر
+export function histHTML({ hist, cols, row, name, total, CNAME, CICON }) {
+  const cell = (vals, cls = '') => { const mx = Math.max(...vals), mn = Math.min(...vals); return vals.map(v => `<td class="${cls} ${vals.length > 1 && mx !== mn ? (v === mx ? 'hi' : v === mn ? 'lo' : '') : ''}">${fmt(v)}</td>`).join(''); };
+  const groups = []; for (const r of hist) { const g = groups[groups.length - 1]; if (g && g.o === r.o) g.rows.push(r); else groups.push({ o: r.o, rows: [r] }); }
+  const body = groups.map(g => { const sum = row(g.rows.reduce((a, r) => a.map((x, i) => x + r.ds[i]), [0, 0, 0, 0]));
+    return `<tr class="kh"><td colspan="${cols.length + 1}">مملكة ${esc(name(g.o))}</td></tr>` + g.rows.map(r => `<tr><td class="ctn"><i class="ci ${r.ct}">${CICON[r.ct]}</i>${CNAME[r.ct]}</td>${cell(row(r.ds))}</tr>`).join('')
+      + (g.rows.length > 1 ? `<tr class="ks"><td>مجموع المملكة</td>${cell(sum)}</tr>` : ''); }).join('');
+  return `<div class="scroll"><table class="hist"><thead><tr><th></th>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${body || `<tr><td colspan="${cols.length + 1}" class="muted">لسا ما خلصت ولا تسماية</td></tr>`}
+    <tr class="tot"><td>المجموع</td>${cell(row(total))}</tr></tbody></table></div>`;
+}
+
+// الردود السريعة: صف إيموجي، وتحته صفحات 3×3 بتنسحب يمين وشمال
+export function phrasesHTML(list, emojis) {
+  const pages = []; for (let i = 0; i < list.length; i += 9) pages.push(list.slice(i, i + 9));
+  return `<div class="phr"><div class="emo">${emojis.map(x => `<button data-r="${x}">${x}</button>`).join('')}</div>
+    <div class="pgs" onscroll="const i=Math.round(Math.abs(this.scrollLeft)/this.clientWidth);this.nextElementSibling.querySelectorAll('i').forEach((d,k)=>d.classList.toggle('on',k===i))">${pages.map(p => `<div class="pg">${p.map(r => `<button data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>`).join('')}</div>
+    <div class="dots">${pages.map((_, k) => `<i class="${k ? '' : 'on'}"></i>`).join('')}</div></div>`;
+}

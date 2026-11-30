@@ -1,5 +1,5 @@
 // الشلّة — Firebase: تسجيل الدخول، الحفظ السحابي، أسماء المستخدمين، حذف الحساب
-import { firebaseConfig } from './firebase-config.js?v=6';
+import { firebaseConfig } from './firebase-config.js?v=7';
 const V = '10.12.2', G = `https://www.gstatic.com/firebasejs/${V}`;
 let fb = null, current = null; const listeners = new Set();
 
@@ -73,7 +73,7 @@ export async function deleteAccount(username, pass) {
   if (username) { try { await F.deleteDoc(F.doc(db, 'usernames', username)); } catch (e) { } }
   // نمسح الملف العام والأصدقاء والطلبات
   try { await F.deleteDoc(F.doc(db, 'profiles', u.uid)); } catch (e) { }
-  for (const [col, field, op] of [['friends', 'users', 'array-contains'], ['reqs', 'from', '=='], ['reqs', 'to', '==']]) {
+  for (const [col, field, op] of [['friends', 'users', 'array-contains'], ['reqs', 'from', '=='], ['reqs', 'to', '=='], ['daily', 'uid', '==']]) {
     try { const qs = await F.getDocs(F.query(F.collection(db, col), F.where(field, op, u.uid))); for (const d of qs.docs) await F.deleteDoc(d.ref); } catch (e) { }
   }
   await F.deleteDoc(F.doc(db, 'users', u.uid));
@@ -158,4 +158,15 @@ export async function leaders(kind, wk) {
   const s = await F.getDocs(q); let L = s.docs.map(d => d.data());
   if (kind === 'week') L = L.filter(x => x.wk === wk && x.wxp > 0).slice(0, 50);
   return L;
+}
+
+/* ---------- تحدي اليوم ---------- */
+export async function saveDaily(d, s, name) {
+  if (!social()) return; const { F, db } = fb;
+  await F.setDoc(F.doc(db, 'daily', d + '_' + current.uid), { uid: current.uid, d, s: Math.round(s), n: String(name || '').slice(0, 20), at: Date.now() });
+}
+export async function dailyBoard(d) {
+  if (!social()) return []; const { F, db } = fb;
+  const s = await F.getDocs(F.query(F.collection(db, 'daily'), F.where('d', '==', d), F.limit(300)));
+  return s.docs.map(x => x.data()).sort((a, b) => b.s - a.s || a.at - b.at);
 }

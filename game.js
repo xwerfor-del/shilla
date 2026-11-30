@@ -1,13 +1,13 @@
 // الشلّة — المباراة: التحكم والعرض والحركة
-import * as E from './engine.js?v=6';
-import * as A from './ai.js?v=6';
-import { PERSONAS, BOT_IDS, TABLES, MODES, REACTIONS } from './data.js?v=6';
-import * as S from './store.js?v=6';
-import { fxCfg, sfx, buzz, cardHTML, backHTML, flyFrom, flyTo, ghost, rectOf, wait, K, reduced, confetti, countUp, ambient } from './fx.js?v=6';
-import { boardHTML, layoutBoard } from './fx.js?v=6';
-import { $, $$, esc, fmt, sheet, closeSheet, toast, avatarHTML } from './ui.js?v=6';
-import { think } from './think.js?v=6';
-import { showPick, hidePick, chooserHTML, doubleHTML } from './pick.js?v=6';
+import * as E from './engine.js?v=7';
+import * as A from './ai.js?v=7';
+import { PERSONAS, BOT_IDS, TABLES, MODES, REACTIONS, EMOJIS } from './data.js?v=7';
+import * as S from './store.js?v=7';
+import { fxCfg, sfx, buzz, cardHTML, backHTML, flyFrom, flyTo, ghost, rectOf, wait, K, reduced, confetti, countUp, ambient, banner } from './fx.js?v=7';
+import { boardHTML, layoutBoard } from './fx.js?v=7';
+import { $, $$, esc, fmt, sheet, closeSheet, toast, avatarHTML, histHTML, phrasesHTML } from './ui.js?v=7';
+import { think } from './think.js?v=7';
+import { showPick, hidePick, chooserHTML, doubleHTML, wasLong } from './pick.js?v=7';
 
 const SNAP = 'alshilla.game.v1';
 const HAND_ORDER = [1, 0, 3, 2]; // كبة، بستوني، ديناري، سباتي: أحمر، أسود، أحمر، أسود
@@ -40,6 +40,20 @@ export function start(modeId, { coach = false } = {}) {
     players: [{ id: 'me', name: S.P.name || 'إنت' }, ...bots.map(id => ({ id, name: PERSONAS[id].name, av: PERSONAS[id].av }))],
     kingdom: 0, used: [[], [], [], []], dealNo: 0, total: 4 * E.CONTRACTS[m.variant].length, scores: [0, 0, 0, 0], hist: [],
     hands: null, st: null, know: null, phase: 'deal', dec: [], moves: 0, good: 0, q: [], paused: false, busy: false,
+  };
+  openScreen(); newDeal();
+}
+// تحدي اليوم: نفس التوزيعة للكل، تسماية وحدة، إنت المملكة
+export const dailyCT = day => ['king', 'queens', 'diamonds', 'ltoosh', 'trix'][Math.floor(Date.parse(day + 'T12:00:00Z') / 864e5) % 5];
+function seeded(str) { let h = 1779033703 ^ str.length; for (let i = 0; i < str.length; i++) { h = Math.imul(h ^ str.charCodeAt(i), 3432918353); h = h << 13 | h >>> 19; } return () => { h = Math.imul(h ^ h >>> 16, 2246822507); h = Math.imul(h ^ h >>> 13, 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; }; }
+export function startDaily(day) {
+  const m = MODES.find(x => x.id === 'trix-solo') || MODES[0], rng = seeded('shilla-' + day), ct = dailyCT(day);
+  const bots = BOT_IDS.slice().sort(() => rng() - .5).slice(0, 3);
+  G = {
+    v: 1, tok: Math.random(), mode: m.id, variant: m.variant, team: false, coach: false, table: S.P.cfg.table, daily: { day, ct },
+    players: [{ id: 'me', name: S.P.name || 'إنت' }, ...bots.map(id => ({ id, name: PERSONAS[id].name, av: PERSONAS[id].av }))],
+    kingdom: 0, used: [[], [], [], []], dealNo: 0, total: 1, scores: [0, 0, 0, 0], hist: [], lastK: 0,
+    hands: E.dealCards(rng), st: null, know: null, phase: 'deal', dec: [], moves: 0, good: 0, q: [], paused: false, busy: false,
   };
   openScreen(); newDeal();
 }
@@ -82,7 +96,7 @@ function renderSeats() {
   for (let p = 0; p <= 3; p++) {
     const el = $('#seat' + p);
     el.classList.toggle('us', !!G.team && isUs(p)); el.classList.toggle('them', !!G.team && !isUs(p)); el.classList.toggle('team', !!G.team);
-    const nm = p === 0 ? (S.P.name || 'إنت') : pName(p), av = p === 0 ? avatarHTML(S.P.avatar, nm[0]) : avatarHTML(pAv(p), nm[0]);
+    const nm = p === 0 ? (S.P.name || 'إنت') : pName(p), av = p === 0 ? avatarHTML(S.P.avatar, nm[0], S.frCls(S.myFrame())) : avatarHTML(pAv(p), nm[0]);
     el.innerHTML = `<button class="av" data-seat="${p}" aria-label="${esc(nm)}">${av}<svg class="ring" viewBox="0 0 60 60"><circle cx="30" cy="30" r="27"/></svg><span class="cnt"></span></button><div class="meta"><div class="pill">${esc(nm)}</div>${G.team && p === 2 ? '<div class="mate-l">شريكك</div>' : ''}<div class="sc"></div></div><div class="tags"></div>`;
     updateSeat(p);
   }
@@ -216,11 +230,14 @@ function popup(p, v) {
 
 /* ================= الجولة ================= */
 function newDeal() {
-  G.busy = true; G.hands = E.dealCards(); G.st = null; G.know = null; G.phase = 'deal'; G.dec = []; G.dealNo++;
+  G.busy = true; if (!G.daily) G.hands = E.dealCards(); G.st = null; G.know = null; G.phase = 'deal'; G.dec = []; G.dealNo++;
+  if (G.dealNo === 1 && !G.daily) G.kingdom = G.hands.findIndex(h => h.includes(E.cid(1, 7))); // أول مملكة: اللي معه سبعة الكبة
   renderHud(); renderScore(); renderCenter(); renderHand(false); for (let p = 0; p <= 3; p++) updateSeat(p); setTurn(-1);
   dealAnim().then(() => {
     if (!G) return; G.phase = 'choose'; renderHud(); renderHand(true); for (let p = 0; p <= 3; p++) updateSeat(p); snap();
-    if (owner() === 0) later(showChooser, 500); else botChoose();
+    if (G.lastK !== G.kingdom) { G.lastK = G.kingdom; const n = E.CONTRACTS[G.variant].length, left = n - G.used[G.kingdom].length; banner(ownName(G), left === n ? (n === 2 ? 'تسمايتين' : `${n} تسمايات`) : left === 1 ? 'آخر تسماية' : `بقيله ${left}`); }
+    if (G.daily) { banner('تحدي اليوم', E.CNAME[G.daily.ct]); return later(() => startContract(G.daily.ct), 1300); }
+    if (owner() === 0) later(showChooser, 900); else botChoose();
   });
 }
 async function dealAnim() {
@@ -248,8 +265,8 @@ async function showChooser() {
   const all = E.CONTRACTS[G.variant], avail = all.filter(c => !G.used[0].includes(c)), t = G.tok;
   let rec = null;
   if (G.coach && avail.length > 1) { rec = (await think('contract', { hand: G.hands[0], avail, owner: 0, team: G.team, opts: { samples: 20 } })).ranked; if (!G || G.tok !== t) return; }
-  showPick(chooserHTML({ title: 'مملكتك · اختار التسماية', all, used: G.used[0], CNAME: E.CNAME, CICON, CDESC, rec: rec && rec[0].ct, why: G.coach ? ct => A.contractWhy(G.hands[0], ct) : null }), e => {
-    const b = e.target.closest('[data-ct]'); if (!b || b.disabled) return; const ct = b.dataset.ct;
+  showPick(chooserHTML({ title: 'اختار التسماية', all, used: G.used[0], CNAME: E.CNAME, CICON, CDESC, rec: rec && rec[0].ct, why: G.coach ? ct => A.contractWhy(G.hands[0], ct) : null }), e => {
+    const b = e.target.closest('[data-ct]'); if (!b || b.disabled || wasLong(b)) return; const ct = b.dataset.ct;
     if (rec) { const best = rec[0], me = rec.find(r => r.ct === ct), d = best.v - me.v; decide(d <= 8 ? 'great' : d <= 25 ? 'ok' : 'bad', 'اخترت ' + E.CNAME[ct], A.contractWhy(G.hands[0], ct), d <= 8 ? '' : 'الأنسب: ' + E.CNAME[best.ct]); }
     buzz(8); hidePick(); startContract(ct);
   });
@@ -342,6 +359,7 @@ async function botMove(p) {
     const mate = (p + 2) % 4, risky = w.p === mate || !st.trick.some(x => x.p === mate);
     if (risky) { const safe = ev.filter(e => !E.penParts(st, e.c).pen); if (safe.length && safe.length < ev.length) ev = safe; }
   }
+  if (G.team) { st.team = true; ev = A.teamLead(st, p, ev); if (!st.trick.length) return ev[0].c; }
   const best = ev[0].v, near = ev.filter(e => e.v >= best - 1.5).map(e => e.c), style = persona(p)?.style;
   if (near.length > 1 && style === 'high') return near.sort((a, b) => E.rank(b) - E.rank(a))[0];
   if (near.length > 1 && style === 'low') return near.sort((a, b) => E.rank(a) - E.rank(b))[0];
@@ -425,6 +443,7 @@ function endDeal() {
   G.scores = G.scores.map((v, i) => v + st.ds[i]);
   G.hist.push({ n: G.dealNo, ct: st.ct, o: owner(), ds: st.ds.slice() });
   S.P.stats.deals++;
+  if (!G.daily) { S.dealStat(st.ct, st.ds[0]); if (E.flags(st.ct).k && st.taken[0].includes(E.KH)) S.P.stats.kEat = (S.P.stats.kEat || 0) + 1; }
   let xp = 10 + (st.ds[0] > 0 || (G.team && st.ds[0] + st.ds[2] > 0) ? 5 : 0);
   for (const d of G.dec) xp += d.lv === 'great' ? 2 : 0;
   G.dealXP = xp; setTurn(-1); renderScore(); snap(); S.save();
@@ -448,18 +467,24 @@ function showEnd() {
     { dismiss: false, cls: 'compact', onClick: e => {
       if (!e.target.closest('[data-next]')) return; closeSheet(); S.gainXP(G.dealXP); G.dealXP = 0;
       if (last) return gameOver();
-      if (G.used[owner()].length === E.CONTRACTS[G.variant].length) G.kingdom++;
+      if (G.used[owner()].length === E.CONTRACTS[G.variant].length) G.kingdom = (G.kingdom + 1) % 4;
       newDeal();
     } });
   $$('#sheetPanel [data-cu]').forEach(el => countUp(el, +el.dataset.cu));
 }
 function gameOver() {
+  if (G.daily) { // تحدي اليوم: منسجّل النتيجة وبنرجع للرئيسية
+    const sc = G.scores[0], day = G.daily.day; clearSnap(); G = null; closeScreen();
+    if (!(S.P.dly && S.P.dly.d === day)) { S.P.dly = { d: day, s: sc }; S.P.stats.dailyN = (S.P.stats.dailyN || 0) + 1; S.gainXP(50); S.save(); }
+    return hooks.onDone('daily', sc);
+  }
   G.phase = 'over'; snap();
   const s = G.scores, order = [0, 1, 2, 3].sort((a, b) => s[b] - s[a]), nm = p => p === 0 ? (S.P.name || 'إنت') : pName(p);
   let won, tie = false;
   if (G.team) { const a = s[0] + s[2], b = s[1] + s[3]; won = a > b; tie = a === b; }
   else won = order[0] === 0;
   const head = won ? 'مبروك الفوز! 🎉' : tie ? 'تعادل' : 'تدرّب منيح';
+  if (G.team) S.mateStat(pName(2), won);
   const st = S.P.stats; st.games++; if (won) st.wins++; st.modes = { ...(st.modes || {}), [G.mode]: 1 };
   if (G.coach && G.moves >= 20) st.best = Math.max(st.best || 0, Math.round(G.good / G.moves * 100));
   const xp = (G.variant === 'trix' ? 50 : 30) + (won ? 80 : 0);
@@ -508,7 +533,7 @@ export function hint() {
 /* ================= القائمة والتفاعل ================= */
 export function react(text) { bubble(0, text); sfx('pop'); later(() => { const p = 1 + ((Math.random() * 3) | 0); sayPh(p, 'reply'); }, 1300); }
 export function showReactions() {
-  sheet(`<h3>ردّ سريع</h3><div class="reacts">${REACTIONS.map(r => `<button data-r="${esc(r)}">${esc(r)}</button>`).join('')}</div>`, { cls: 'compact', onClick: e => { const b = e.target.closest('[data-r]'); if (!b) return; closeSheet(); react(b.dataset.r); } });
+  sheet(phrasesHTML(REACTIONS, EMOJIS), { cls: 'compact phs', onClick: e => { const b = e.target.closest('[data-r]'); if (!b) return; closeSheet(); react(b.dataset.r); } });
 }
 export function showMenu(settingsHTML) {
   const lt = G.st && G.st.last;
@@ -538,9 +563,7 @@ export function showScores() {
   const cols = G.team ? ['نحن', 'هم'] : [0, 1, 2, 3].map(on), row = d => G.team ? [d[0] + d[2], d[1] + d[3]] : d;
   sheet(`<h2>النتايج</h2>
     ${G.team ? teamRows(null, s) : ''}
-    <div class="scroll"><table class="hist"><thead><tr><th>المملكة</th><th>التسماية</th>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead>
-    <tbody>${G.hist.map(r => `<tr><td>${esc(on(r.o))}</td><td>${E.CNAME[r.ct]}</td>${row(r.ds).map(v => `<td>${fmt(v)}</td>`).join('')}</tr>`).join('')}
-    <tr class="tot"><td></td><td>المجموع</td>${row(s).map(v => `<td>${fmt(v)}</td>`).join('')}</tr></tbody></table></div>`, { cls: 'compact' });
+    ${histHTML({ hist: G.hist, cols, row, name: on, total: s, CNAME: E.CNAME, CICON })}`, { cls: 'compact' });
 }
 function showLast() {
   const lt = G.st.last; if (!lt) return;

@@ -24,18 +24,26 @@ function tone(fq, dur, vol, at = 0, type = 'sine') {
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .01); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
   o.connect(g).connect(out()); o.start(t); o.stop(t + dur + .05);
 }
+// صوت ورق ناعم: ضجة مفلترة لتحت مع بداية ناعمة، بدل التكة الحادة
+function soft(dur, freq, vol, at = 0, to = 0, q = .7) {
+  const a = ac(), t = a.currentTime + at, len = Math.max(1, Math.floor(a.sampleRate * dur)), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) { const x = i / len; d[i] = (Math.random() * 2 - 1) * Math.min(1, x * 25) * (1 - x) ** 2.2; }
+  const s = a.createBufferSource(); s.buffer = buf; const f = a.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = q; f.frequency.setValueAtTime(freq, t);
+  if (to) f.frequency.linearRampToValueAtTime(to, t + dur);
+  const g = a.createGain(); g.gain.value = vol; s.connect(f).connect(g).connect(out()); s.start(t);
+}
 const SFX = {
-  card: () => noise(.06, 2400, .45),
-  shuffle: () => { for (let i = 0; i < 14; i++) noise(.03, 1500 + Math.random() * 900, .22, i * .035); },
-  deal: () => noise(.04, 3000, .18),
-  sweep: () => noise(.28, 600, .25, 0, 2800),
-  turn: () => tone(880, .12, .05, 0, 'sine'),
-  good: () => [660, 880].forEach((f, i) => tone(f, .22, .08, i * .08, 'triangle')),
-  bad: () => { tone(220, .28, .1); tone(165, .32, .08, .12); },
-  chime: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, .35, .1, i * .09, 'triangle')),
-  win: () => [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, .5, .1, i * .11, 'triangle')),
-  pop: () => tone(1200, .06, .05, 0, 'triangle'),
-  tap: () => tone(700, .035, .035, 0, 'triangle'),
+  card: () => { soft(.07, 1500, .32); tone(150, .05, .04, 0, 'sine'); },
+  shuffle: () => { for (let i = 0; i < 12; i++) soft(.04, 1200 + Math.random() * 500, .14, i * .04); },
+  deal: () => soft(.05, 1700, .12),
+  sweep: () => soft(.26, 500, .16, 0, 1500),
+  turn: () => tone(587, .18, .035, 0, 'sine'),
+  good: () => [523, 659].forEach((f, i) => tone(f, .25, .05, i * .09, 'sine')),
+  bad: () => { tone(220, .26, .06); tone(185, .3, .05, .12); },
+  chime: () => [523, 659, 784].forEach((f, i) => tone(f, .4, .05, i * .1, 'sine')),
+  win: () => [523, 659, 784, 1046].forEach((f, i) => tone(f, .55, .06, i * .12, 'sine')),
+  pop: () => tone(880, .07, .03, 0, 'sine'),
+  tap: () => tone(520, .04, .02, 0, 'sine'),
 };
 export function sfx(n) { if (!fxCfg.sound) return; try { SFX[n](); } catch (e) { } }
 export function buzz(ms) { if (!fxCfg.haptic) return; try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { } }
@@ -129,29 +137,104 @@ export function banner(title, sub = '') {
   host.appendChild(b); sfx('chime'); setTimeout(() => b.classList.add('out'), 1700); setTimeout(() => b.remove(), 2200);
 }
 
-/* ---------- الموسيقى: لحن شرقي هادي مولّد، بلا ملفات ---------- */
-// مقام حجاز على ري: ري مي♭ فا# صول لا سي♭ دو
-const HJ = [293.7, 311.1, 370, 392, 440, 466.2, 523.3, 587.3];
-let mT = 0, mStep = 0;
-function pluck(fq, at, vol, dur = 1.4) {
-  const a = AC, t = a.currentTime + at, o = a.createOscillator(), o2 = a.createOscillator(), g = a.createGain(), lp = a.createBiquadFilter();
-  o.type = 'triangle'; o2.type = 'sine'; o.frequency.value = fq; o2.frequency.value = fq * 2.001; lp.type = 'lowpass'; lp.frequency.value = 1800;
-  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .015); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
-  o.connect(lp); o2.connect(lp); lp.connect(g).connect(MG); o.start(t); o2.start(t); o.stop(t + dur + .1); o2.stop(t + dur + .1);
+/* ---------- الموسيقى: "العود يسوق" — عود ودربكة وتصفيق خليجي، تأليف الشلّة ومولّدة بالكود ---------- */
+// مقام بياتي على ري. الدرجات بالنصف تون (1.5 = ربع تون للمي نص بيمول)
+const BAY = [0, 1.5, 3, 5, 7, 8, 10, 12, 13.5, 15, 17], BPM = 100, STEP = 60 / BPM / 4, BAR = STEP * 16;
+const hz = d => 146.83 * 2 ** (BAY[d] / 12);
+// اللحن: [الخطوة، الدرجة، الطول بالخطوات]. 8 مازورات، وبعدين بيرجع
+const MEL = [
+  [[0, 4, 2], [2, 3, 1], [3, 2, 1], [4, 3, 2], [6, 4, 2], [8, 5, 3], [11, 4, 1], [12, 3, 2], [14, 2, 2]],
+  [[0, 1, 2], [2, 2, 1], [3, 3, 1], [4, 2, 2], [6, 1, 2], [8, 0, 6], [14, 1, 1], [15, 2, 1]],
+  [[0, 3, 2], [2, 4, 1], [3, 5, 1], [4, 7, 3], [7, 6, 1], [8, 5, 2], [10, 4, 2], [12, 5, 1], [13, 4, 1], [14, 3, 2]],
+  [[0, 2, 2], [2, 1, 2], [4, 0, 4], [8, 4, 2], [10, 3, 1], [11, 2, 1], [12, 1, 2], [14, 0, 2]],
+  [[0, 7, 4], [4, 8, 2], [6, 7, 2], [8, 6, 2], [10, 5, 2], [12, 6, 2], [14, 7, 2]],
+  [[0, 9, 3], [3, 8, 1], [4, 7, 2], [6, 6, 2], [8, 5, 4], [12, 4, 4]],
+  [[0, 5, 2], [2, 6, 2], [4, 7, 2], [6, 5, 2], [8, 4, 2], [10, 3, 2], [12, 4, 2], [14, 5, 2]],
+  [[0, 4, 3], [3, 3, 1], [4, 2, 2], [6, 1, 2], [8, 0, 8]],
+];
+const ROOT = [0, 0, 3, 0, 4, 5, 3, 0];
+// الإيقاع (16 خطوة): د = دُم، ت = تَك، ك = خفيفة، ص = تصفيق
+const PERC = 'د.كت.كتد د.كت.تك'.split('').map(c => c === ' ' ? '.' : c);
+const CLAP = [4, 12], CLAP2 = [4, 7, 12, 14];
+const CTXS = new WeakMap();
+function kit(ctx) {
+  let k = CTXS.get(ctx); if (k) return k;
+  const nb = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), nd = nb.getChannelData(0); for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  k = { nb, strings: new Map() }; CTXS.set(ctx, k); return k;
 }
-function bar() {
+// وتر العود: خوارزمية كاربلس-سترونغ، وترين مدوزنين سوا متل العود الحقيقي
+function oudBuf(ctx, f) {
+  const K = kit(ctx), key = f.toFixed(2); if (K.strings.has(key)) return K.strings.get(key);
+  const sr = ctx.sampleRate, len = Math.floor(sr * 1.6), buf = ctx.createBuffer(1, len, sr), out = buf.getChannelData(0);
+  for (const [det, amp] of [[1, .6], [1.004, .4]]) {
+    const N = Math.max(2, Math.round(sr / (f * det))), y = new Float32Array(len);
+    let prev = 0; for (let i = 0; i < N; i++) { const r = Math.random() * 2 - 1; y[i] = (r + prev) * .5; prev = r; }
+    for (let i = N; i < len; i++) y[i] = .4985 * (y[i - N] + y[i - N + 1 < i ? i - N + 1 : i - N]);
+    for (let i = 0; i < len; i++) out[i] += y[i] * amp;
+  }
+  K.strings.set(key, buf); return buf;
+}
+function pluckOud(ctx, dest, f, t, v, dur) {
+  const s = ctx.createBufferSource(); s.buffer = oudBuf(ctx, f);
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2600;
+  const body = ctx.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 220; body.gain.value = 5; body.Q.value = 1.2;
+  const g = ctx.createGain(); g.gain.setValueAtTime(v, t); g.gain.setTargetAtTime(0, t + dur, .06);
+  s.connect(lp).connect(body).connect(g).connect(dest); s.start(t); s.stop(t + dur + .4);
+}
+function hit(ctx, dest, t, kind, v = 1) {
+  const K = kit(ctx);
+  if (kind === 'د') { // دُم: ضربة واطية بالنص
+    const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(115, t); o.frequency.exponentialRampToValueAtTime(58, t + .16);
+    g.gain.setValueAtTime(.55 * v, t); g.gain.exponentialRampToValueAtTime(.001, t + .3); o.connect(g).connect(dest); o.start(t); o.stop(t + .32);
+  }
+  const n = ctx.createBufferSource(); n.buffer = K.nb; n.playbackRate.value = .7 + Math.random() * .2;
+  const f = ctx.createBiquadFilter(), g = ctx.createGain();
+  if (kind === 'د') { f.type = 'lowpass'; f.frequency.value = 400; g.gain.setValueAtTime(.18 * v, t); g.gain.exponentialRampToValueAtTime(.001, t + .12); }
+  else if (kind === 'ت') { f.type = 'bandpass'; f.frequency.value = 3200; f.Q.value = 1.1; g.gain.setValueAtTime(.32 * v, t); g.gain.exponentialRampToValueAtTime(.001, t + .07); }
+  else if (kind === 'ك') { f.type = 'bandpass'; f.frequency.value = 2600; f.Q.value = 1.4; g.gain.setValueAtTime(.12 * v, t); g.gain.exponentialRampToValueAtTime(.001, t + .045); }
+  else { f.type = 'bandpass'; f.frequency.value = 1400; f.Q.value = .9; for (const dt of [0, .009, .02]) { g.gain.setValueAtTime(.22 * v, t + dt); g.gain.exponentialRampToValueAtTime(.002, t + dt + .05); } g.gain.setValueAtTime(.12 * v, t + .03); g.gain.exponentialRampToValueAtTime(.001, t + .16); }
+  n.connect(f).connect(g).connect(dest); n.start(t, Math.random() * .5); n.stop(t + .25);
+}
+function bassNote(ctx, dest, f, t, dur) {
+  const o = ctx.createOscillator(), g = ctx.createGain(), lp = ctx.createBiquadFilter(); o.type = 'triangle'; o.frequency.value = f; lp.type = 'lowpass'; lp.frequency.value = 300;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(.22, t + .02); g.gain.setTargetAtTime(0, t + dur * .7, .08);
+  o.connect(lp).connect(g).connect(dest); o.start(t); o.stop(t + dur + .3);
+}
+// مازورة وحدة. bar بيحدد وين نحنا باللحن: 2 مازورة دخلة إيقاع، بعدين 8 لحن، وكل دورة تانية العود بيطلع أوكتاف بالمقطع التاني
+export function scheduleBar(ctx, dest, t0, bar) {
+  const intro = bar < 2, mi = ((bar - 2) % 8 + 8) % 8, cyc = Math.floor((bar - 2) / 8), fill = mi === 7 || bar === 1;
+  for (let s = 0; s < 16; s++) {
+    const t = t0 + s * STEP + (s % 2 ? STEP * .08 : 0), p = PERC[s]; // سوينغ خفيف
+    if (p !== '.') hit(ctx, dest, t, p, s % 4 === 0 ? 1 : .85);
+    if (fill && s >= 12) hit(ctx, dest, t + STEP / 2, 'ك', .9);
+  }
+  for (const s of (cyc % 2 ? CLAP2 : CLAP)) if (!intro) hit(ctx, dest, t0 + s * STEP, 'ص');
+  if (intro) { if (bar === 1) for (const [s, d] of [[8, 0], [10, 4], [12, 3], [14, 2]]) pluckOud(ctx, dest, hz(d), t0 + s * STEP, .5, STEP * 2); return; }
+  bassNote(ctx, dest, hz(ROOT[mi]) / 2, t0, STEP * 6); bassNote(ctx, dest, hz(ROOT[mi]) / 2, t0 + STEP * 8, STEP * 6);
+  const up = cyc % 2 === 1 && mi >= 4 ? 0 : 0;
+  for (const [s, d, l] of MEL[mi]) {
+    const f = hz(d) * (up ? 2 : 1), t = t0 + s * STEP, dur = l * STEP;
+    if (l >= 4) for (let r = 0; r < l * 2; r++) pluckOud(ctx, dest, f, t + r * STEP / 2, r ? .26 + (r % 2) * .06 : .55, STEP / 2 + .05); // ريشة: تريمولو
+    else pluckOud(ctx, dest, f, t, .55, dur);
+  }
+}
+let mT = 0, mBar = 0, mNext = 0;
+function tick() {
   if (!AC || !fxCfg.music) return;
-  const pat = [[0, 2, 4, 3], [4, 3, 2, 1], [0, 3, 5, 4], [2, 1, 0, 0]][mStep++ % 4];
-  pluck(HJ[0] / 2, 0, .05, 3.2); if (mStep % 2) pluck(HJ[4] / 2, 1.6, .035, 2.4);
-  pat.forEach((n, i) => { if (Math.random() < .82) pluck(HJ[n], .4 * i + (i % 2 ? .05 : 0), .045 + Math.random() * .02); });
-  if (Math.random() < .3) pluck(HJ[7], 1.7, .03, 1.8);
+  while (mNext < AC.currentTime + 1.2) { scheduleBar(AC, MG, mNext, mBar++); mNext += BAR; }
 }
 export function music() {
   if (!AC) return;
-  const v = fxCfg.music ? (fxCfg.mvol ?? 35) / 100 : 0;
+  const v = fxCfg.music ? (fxCfg.mvol ?? 35) / 100 * .7 : 0;
   MG.gain.setTargetAtTime(v, AC.currentTime, .4);
   clearInterval(mT); mT = 0;
-  if (fxCfg.music) { bar(); mT = setInterval(bar, 3200); }
+  if (fxCfg.music) { if (mNext < AC.currentTime) { mNext = AC.currentTime + .1; mBar = 0; } tick(); mT = setInterval(tick, 400); }
 }
 export function setVolumes() { if (!AC) return; SG.gain.value = (fxCfg.svol ?? 80) / 80; music(); }
+// للتجربة: بيطلع المقطع كملف صوت
+export async function renderMusic(sec = 30, sr = 44100) {
+  const ctx = new OfflineAudioContext(1, Math.floor(sr * sec), sr), g = ctx.createGain(); g.gain.value = .7; g.connect(ctx.destination);
+  for (let b = 0, t = .05; t < sec; b++, t += BAR) scheduleBar(ctx, g, t, b);
+  return ctx.startRendering();
+}
 document.addEventListener('visibilitychange', () => { if (!AC) return; if (document.hidden) { clearInterval(mT); mT = 0; MG.gain.value = 0; } else music(); });

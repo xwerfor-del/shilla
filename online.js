@@ -109,6 +109,7 @@ async function enter(rid, seat, spec = false) {
   N.set('where/' + R.me, wh).catch(() => { }); N.onDisc('where/' + R.me, null);
   openScreen(); $('#game').classList.toggle('spec', spec);
   const sub = f => R.subs.push(f);
+  sub(N.on(room('hb'), v => { if (R) R.hb = v || 0; }));
   sub(N.on(room('watch'), v => { if (!R) return; R.watchers = v ? Object.keys(v).length : 0; renderHud(); }));
   sub(N.on(room('meta'), onMeta));
   sub(N.on(room('seats'), onSeats));
@@ -184,6 +185,12 @@ function onPres(p) {
 }
 function tick() {
   if (!R) return;
+  if (R.host && (R.hbAt || 0) < Date.now() - 4000) { R.hbAt = Date.now(); N.set(room('hb'), N.now()).catch(() => { }); }
+  // صاحب الغرفة موجود بس جواله نايم (طلع من التطبيق)؟ بعد 15 ثانية بلا نبض، أول لاعب موجود بياخد مكانه
+  if (!R.spec && !R.host && R.meta?.st === 'play' && R.hb && N.now() - R.hb > 15000 && !R.hostGone) {
+    const humans = Object.entries(R.seats).filter(([, x]) => x && x.u && x.u !== R.meta.host && R.pres[x.u]).map(([s, x]) => ({ s: +s, u: x.u })).sort((a, b) => a.s - b.s);
+    if (humans[0] && humans[0].u === R.me && Date.now() - (R.claimAt || 0) > 8000) { R.claimAt = Date.now(); claimHost(); }
+  }
   if (R.hostGone && Date.now() - R.hostGone > 6000) {
     const humans = Object.entries(R.seats).filter(([, x]) => x && x.u && R.pres[x.u]).map(([s, x]) => ({ s: +s, u: x.u })).sort((a, b) => a.s - b.s);
     if (humans[0] && humans[0].u === R.me) { R.hostGone = 0; claimHost(); }
@@ -435,8 +442,8 @@ function phaseSheets() {
   if (key === R.sheetKey) return;
   R.sheetKey = key; R.sheetHandN = R.hand.length;
   if (R.spec) { hidePick(); return p.phase === 'over' ? overSheet() : closeSheet(); }
-  if (p.phase === 'choose' && p.kingdom === R.seat) return chooser();
-  if (p.phase === 'double' && p.pend && p.pend[R.seat]) return doubler();
+  if (p.phase === 'choose' && p.kingdom === R.seat) { closeSheet(); return chooser(); }
+  if (p.phase === 'double' && p.pend && p.pend[R.seat]) { closeSheet(); return doubler(); }
   if (p.phase === 'end') { hidePick(); return endSheet(); }
   hidePick();
   if (p.phase === 'over') return overSheet();
@@ -862,3 +869,14 @@ addEventListener('resize', () => { if (R && R.pub && R.pub.ct === 'trix') layout
 })();
 export const spectating = () => !!(R && R.spec);
 export const speeds = SPD_N;
+
+// إذا صاحب الغرفة طلع من التطبيق، بيسلّم الغرفة لأول لاعب موجود لحتى ما توقف اللعبة
+function handOff() {
+  if (!R || !R.host || R.spec || R.meta?.st !== 'play') return;
+  const other = Object.entries(R.seats).filter(([, x]) => x && x.u && x.u !== R.me && R.pres[x.u]).map(([s, x]) => ({ s: +s, u: x.u })).sort((a, b) => a.s - b.s)[0];
+  if (!other) return;
+  try { publish(); } catch (e) { }
+  N.update(room('meta'), { host: other.u }).catch(() => { });
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) handOff(); });
+addEventListener('pagehide', handOff);

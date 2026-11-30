@@ -275,6 +275,10 @@ const sortHand = h => { const order = [1, 0, 3, 2]; return h.slice().sort((a, b)
 function renderHand() {
   const box = $('#ghand'); if (!R) return;
   const h = sortHand(R.hand.filter(c => c !== R.sent));
+  // نفس الورق؟ ما منعيد رسمه، لحتى ما يرجف مع كل تحديث
+  const key = h.map(c => c + (R.pub && R.pub.dbl && R.pub.dbl[c] != null ? 'd' : '')).join(',');
+  if (key === R.handKey && box.children.length === h.length) return;
+  R.handKey = key;
   box.innerHTML = h.map((c, i) => cardHTML(c, R.pub && R.pub.dbl && R.pub.dbl[c] != null ? 'dblg' : '', `style="--i:${i}" role="button" tabindex="0"`)).join('');
   layoutHand();
 }
@@ -506,7 +510,7 @@ function playCard(c) {
   const el = $(`#ghand [data-c="${c}"]`), from = rectOf(el);
   // الورقة بتطير فوراً بدون ما نستنى الرد
   if (R.pub.ct !== 'trix') { const tc = document.createElement('div'); tc.className = 'tc p0'; tc.innerHTML = cardHTML(c, R.pub.dbl && R.pub.dbl[c] != null ? 'dblg' : ''); $('#gtrick').appendChild(tc); flyFrom(tc.firstElementChild, from); R.opt = { c, el: tc }; }
-  if (el) { el.remove(); layoutHand(); }
+  if (el) { el.remove(); R.handKey = null; layoutHand(); }
   markLegal(); setStatus('');
   send('c', c);
   setTimeout(() => { if (R && R.sent === c) { R.sent = null; if (R.opt && R.opt.c === c) { R.opt.el.remove(); R.opt = null; } renderHand(); markLegal(); renderBar(); } }, 6000);

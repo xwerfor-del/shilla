@@ -39,8 +39,19 @@ export async function syncFromCloud() {
   if (!C.ready()) return;
   try {
     const d = await C.pull();
-    if (d && d.v === 1 && (d.updatedAt || 0) >= (P.updatedAt || 0) - 1000) { const keep = { tt: P.tt, notes: P.notes }; P = merge(fresh(), d); P.notes = keep.notes || []; P.tt = {}; for (const x of titles()) P.tt[x.id] = x.tier; save(false); }
-    else await flush();
+    if (d && d.v === 1) {
+      // التقدّم ما بيرجع لورا: النسخة اللي فيها خبرة أكتر هي الصح. وإذا متساويين، الأحدث.
+      // هيك جهاز جديد فاضي ما بيمسح حسابك أبداً
+      const lx = P.xp || 0, cx = d.xp || 0;
+      if (cx > lx || (cx === lx && (d.updatedAt || 0) >= (P.updatedAt || 0) - 1000)) {
+        const keep = { tt: P.tt, notes: P.notes }; P = merge(fresh(), d); P.notes = keep.notes || []; P.tt = {}; for (const x of titles()) P.tt[x.id] = x.tier;
+        for (const k of ['username', 'name', 'avatar']) if (!P[k] && keep[k]) P[k] = keep[k];
+        save(false);
+      } else {
+        for (const k of ['username', 'name', 'avatar', 'flag']) if (!P[k] && d[k]) P[k] = d[k]; // الهوية من السحابة إذا ناقصة هون
+        save(false); await flush();
+      }
+    } else await flush();
   } catch (e) { }
 }
 export function resetLocal() { const cfg = P.cfg; P = fresh(); P.cfg = { ...P.cfg, ...cfg }; save(false); }

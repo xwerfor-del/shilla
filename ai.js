@@ -83,8 +83,8 @@ export function quick(st, p, rng = Math.random) {
     });
   }
   const led = suit(t[0].c), w = trickWinner(t), mate = st.team && w.p === partner(p), last = t.length === 3;
-  // شريكه لسا ما لعب: ممكن ياكل اللطشة، فما منهرّب عقوبة
-  const mateLater = st.team && !mate && !t.some(x => x.p === partner(p));
+  // شريكه لسا ما لعب وبيقدر يشيل اللطشة: ما منهرّب عقوبة. إذا ما بيقدر يشيل، منهرّب عادي
+  const mateLater = st.team && !mate && !t.some(x => x.p === partner(p)) && st.hands[partner(p)].some(c => suit(c) === led && rank(c) > rank(w.c));
   if (suit(L[0]) === led) {
     const under = L.filter(c => rank(c) < rank(w.c));
     if (under.length) return mate || mateLater ? best(under, c => rank(c) - pv(st, c) * 5) : best(under, c => pv(st, c) * 100 + rank(c));
@@ -214,7 +214,7 @@ export function contractWhy(hand, ct) {
    البوت بيحسب بالمحاكاة شو الأحسن، وهون منطبّق اتفاقات اللاعبين المحترفين
    بس إذا ما بتكلّف الفريق أكتر من حد معيّن عن أحسن حركة */
 const T_REQ = 25, T_RET = 25, T_AVOID = 12, T_DBL = 20, T_SUIT = 12, T_DISC = 3;
-export const CONV = { ret: 1, avoid: 0, dbl: 1, suit: 1, req: 1, disc: 0, read: 1, qv: 0 };
+export const CONV = { ret: 1, avoid: 0, dbl: 1, suit: 1, req: 1, disc: 0, read: 1, qv: 0, khard: 0 };
 // اتفاقات اللغة (الطلب وردّه وأي ورقة نفتح فيها) بس إذا شريك البوت إنسان؛ بين البوتات الحساب الصافي أقوى
 function choose(ev, list, tol) { const best = ev[0].v, ok = list.filter(e => e.v >= best - tol); if (!ok.length) return ev; return [ok[0], ...ev.filter(e => e !== ok[0])]; }
 const voidIn = (know, q, s) => know && know.notHas[q] && know.notHas[q].includes(cid(s, 2)) && know.notHas[q].includes(cid(s, 14));
@@ -232,7 +232,7 @@ export function conventions(st, know, p, ev, human = false) {
   const of = s => ev.filter(e => suit(e.c) === s);
   if (!t.length) {
     // 0) بالختيار: ما منفتح كبة إذا ممكن الختيار يكون مع شريكنا
-    if (f.k && !st.kk && !h.includes(KH)) { const no = ev.filter(e => suit(e.c) !== 1); if (no.length) ev = no; }
+    if (f.k && !st.kk && !h.includes(KH)) { const no = ev.filter(e => suit(e.c) !== 1); if (no.length && (CONV.khard || no[0].v >= ev[0].v - 10)) ev = no; }
     const kRisk = s => f.k && s === 1 && !st.kk && !h.includes(KH);
     // 1) ردّ الطلب: منرجّع لشريكنا النقشة اللي فتحها، بورقة صغيرة
     const ms = st.ml ? st.ml[m] : -1, lt = st.last, rs = lt && lt.w === p && lt.t[0].p === m ? suit(lt.t[0].c) : -1;
@@ -285,3 +285,17 @@ export function conventions(st, know, p, ev, human = false) {
   return ev;
 }
 export const teamLead = (st, p, ev) => conventions(st, null, p, ev);
+
+/* ---------- حماية الشريك بالقرار الحقيقي ----------
+   ما منهرّب عقوبة إذا شريكنا عم يشيل اللطشة، أو لسا ما لعب و"ممكن" يشيلها.
+   "ممكن" يعني: في ورقة أعلى من الرابحة بنفس النقشة لسا ما انلعبت ومش معنا، وشريكنا مش قاطع منها */
+export function mateRisk(st, know, p) {
+  const t = st.trick; if (!t.length) return false;
+  const m = partner(p), w = trickWinner(t), led = suit(t[0].c);
+  if (w.p === m) return true;
+  if (t.some(x => x.p === m)) return false;
+  if (know && know.notHas[m] && know.notHas[m].includes(cid(led, 14)) && know.notHas[m].includes(cid(led, 2))) return false; // قاطع
+  const gone = new Set([...st.played, ...st.hands[p], ...t.map(x => x.c)]);
+  for (let r = rank(w.c) + 1; r <= 14; r++) { const c = cid(led, r); if (!gone.has(c) && !(st.dbl && st.dbl[c] != null && st.dbl[c] !== m) && !(st.shown && st.shown[c] != null && st.shown[c] !== m)) return true; }
+  return false;
+}

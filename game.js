@@ -353,12 +353,10 @@ function checkClaim() {
 }
 async function botMove(p) {
   const st = G.st, L = E.legal(st, p); if (!L.length) return null; if (L.length === 1) return L[0];
-  let ev = await think('pimc', { st, know: G.know, p, opts: { budget: 160, minS: 16 } });
+  let ev = await think('pimc', { st, know: G.know, p, opts: { budget: 160, minS: st.ct === 'trix' ? 40 : 16 } });
   // بالشراكة: ما منهرّب عقوبة إذا شريكنا عم ياكل اللطشة، أو لسا ما لعب وممكن ياكلها
   if (G.team && st.ct !== 'trix' && st.trick.length) {
-    const w = st.trick.reduce((a, x) => (E.suit(x.c) === E.suit(st.trick[0].c) && E.rank(x.c) > E.rank(a.c) ? x : a), st.trick[0]);
-    const mate = (p + 2) % 4, risky = w.p === mate || !st.trick.some(x => x.p === mate);
-    if (risky) { const safe = ev.filter(e => !E.penParts(st, e.c).pen); if (safe.length && safe.length < ev.length) ev = safe; }
+    if (A.mateRisk(st, G.know, p)) { const safe = ev.filter(e => !E.penParts(st, e.c).pen); if (safe.length && safe.length < ev.length) ev = safe; }
   }
   if (G.team) { st.team = true; const e0 = ev[0]; ev = A.conventions(st, G.know, p, ev, (p + 2) % 4 === 0); if (ev[0] !== e0 || !st.trick.length) return ev[0].c; }
   const best = ev[0].v, near = ev.filter(e => e.v >= best - 1.5).map(e => e.c), style = persona(p)?.style;

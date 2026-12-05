@@ -789,10 +789,9 @@ function hostStep() {
 }
 async function botMove(p, budget = 160) {
   const m = M(), st = m.st, L = E.legal(st, p); if (!L.length) return null; if (L.length === 1) return L[0];
-  let ev = await think('pimc', { st, know: m.know, p, opts: { budget, minS: budget > 100 ? 16 : 8 } });
+  let ev = await think('pimc', { st, know: m.know, p, opts: { budget, minS: budget > 100 ? (st.ct === 'trix' ? 40 : 16) : 8 } });
   if (m.team && st.ct !== 'trix' && st.trick.length) {
-    const w = E.trickWinner(st.trick), mate = (p + 2) % 4, risky = w.p === mate || !st.trick.some(x => x.p === mate);
-    if (risky) { const safe = ev.filter(e => !E.penParts(st, e.c).pen); if (safe.length && safe.length < ev.length) ev = safe; }
+    if (A.mateRisk(st, m.know, p)) { const safe = ev.filter(e => !E.penParts(st, e.c).pen); if (safe.length && safe.length < ev.length) ev = safe; }
   }
   if (m.team) { st.team = true; const e0 = ev[0]; ev = A.conventions(st, m.know, p, ev, !!(m.seats[(p + 2) % 4] && m.seats[(p + 2) % 4].u && !m.seats[(p + 2) % 4].b)); if (ev[0] !== e0 || !st.trick.length) return ev[0].c; }
   const best = ev[0].v, near = ev.filter(e => e.v >= best - 1.5).map(e => e.c), style = m.seats[p].b ? PERSONAS[m.seats[p].b]?.style : null;
